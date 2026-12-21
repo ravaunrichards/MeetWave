@@ -62,3 +62,23 @@
 
 .meetwave-participant-wrap{min-width:0;display:grid;gap:6px}
 .meetwave-remove-participant{justify-self:start;border:1px solid rgba(255,95,116,.35);border-radius:8px;padding:6px 9px;background:rgba(255,95,116,.08);color:#ff8293;font-size:11px;font-weight:750}
+
+
+.meetwave-auth-gate{min-height:100vh;display:grid;place-items:center;padding:24px;background:#0b1020;color:#f3f4f6;font-family:Inter,ui-sans-serif,system-ui,sans-serif}
+.meetwave-auth-gate section{width:min(100%,520px);padding:32px;border:1px solid #ffffff20;border-radius:20px;background:#171e32}
+.meetwave-auth-gate h1{font-size:clamp(30px,5vw,44px);margin:12px 0}
+.meetwave-auth-gate p{color:#b8c1d9;line-height:1.65}
+.meetwave-auth-gate button,.meetwave-collaboration-tools button,.meetwave-tool-form button,.meetwave-tool-card button{border:1px solid #ffffff20;border-radius:9px;background:#5968e8;color:#fff;padding:9px 12px;font:inherit;font-weight:650;cursor:pointer}
+.meetwave-collaboration-tools{display:grid;gap:12px;margin-top:24px;padding-top:20px;border-top:1px solid #ffffff18}
+.meetwave-collaboration-tools h2{font-size:18px;margin:0}
+.meetwave-tool-form,.meetwave-tool-card{display:grid;gap:8px;padding:12px;border:1px solid #ffffff18;border-radius:12px;background:#10172a}
+.meetwave-tool-form input,.meetwave-tool-form textarea,.meetwave-tool-card select,.meetwave-collaboration-tools>input{width:100%;min-width:0;border:1px solid #ffffff22;border-radius:8px;background:#0b1020;color:#f3f4f6;padding:10px;font:inherit}
+.meetwave-tool-card strong{font-size:14px}
+.meetwave-tool-card small,.meetwave-tool-note{color:#aeb8d2;font-size:12px}
+.meetwave-tool-card button{background:#283455;text-align:left}
+.meetwave-tool-card button.is-active{background:#315d55;border-color:#6bc6b2}
+.meetwave-tool-divider{height:1px;background:#ffffff18;margin:8px 0}
+.meetwave-participant-actions{display:flex;gap:6px;flex-wrap:wrap}
+.meetwave-participant-actions button{border:1px solid #ffffff24;border-radius:8px;background:#293452;color:#fff;padding:6px 9px;font-size:11px}
+.meetwave-participant-actions .meetwave-remove-participant{background:#642f42}
+@media(max-width:700px){.meetwave-auth-gate section{padding:22px}.meetwave-collaboration-tools{gap:10px}}
