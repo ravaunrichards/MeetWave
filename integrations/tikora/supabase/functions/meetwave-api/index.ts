@@ -987,10 +987,11 @@ Deno.serve(async (request: Request) => {
     if (!meeting || (meeting.host_id !== userId && actor?.role !== 'co_host')) {
       return json({ error: 'Only the host or co-host can admit participants.' }, 403)
     }
-    const { error } = await admin.from('meetwave_waiting_room').update({
+    const { data: reviewed, error } = await admin.from('meetwave_waiting_room').update({
       status, reviewed_at: new Date().toISOString(), reviewed_by: userId,
-    }).eq('id', waitingId).eq('status', 'waiting')
+    }).eq('id', waitingId).eq('status', 'waiting').select('id').maybeSingle()
     if (error) return json({ error: 'Could not update waiting room entry.' }, 500)
+    if (!reviewed) return json({ error: 'This admission request was already reviewed.' }, 409)
     await admin.from('meetwave_audit_logs').insert({
       meeting_id: entry.meeting_id, actor_id: userId,
       action: status === 'admitted' ? 'waiting_room.participant_admitted' : 'waiting_room.participant_denied',
