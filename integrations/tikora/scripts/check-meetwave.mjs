@@ -27,8 +27,11 @@ const checks = [
   ['Web app entry point mounts the extracted MeetWave React component', entry.includes('createRoot') && entry.includes('<MeetWave onClose')],
   ['Web app package includes React, Supabase and LiveKit clients', ['react','react-dom','@supabase/supabase-js','livekit-client'].every((name) => Object.hasOwn(webPackage.dependencies, name))],
   ['Browser Supabase adapter uses only the public anon key', adapter.includes('VITE_SUPABASE_ANON_KEY') && !adapter.includes('SERVICE_ROLE') && !adapter.includes('LIVEKIT_API_SECRET')],
-  ['CI builds the standalone web app and runs contract checks', workflow.includes('npm run build') && workflow.includes('check-meetwave.mjs')],
+  ['CI builds the standalone web app and runs contract checks', workflow.includes('npm run build') && workflow.includes('npm run test:contracts')],
   ['CI does not require a nonexistent npm lockfile cache', !workflow.includes('cache-dependency-path')],
+  ['API exposes persisted co-host, poll, whiteboard, breakout, webinar and attendance actions', ['assign_cohost','create_poll','vote_poll','close_poll','create_whiteboard','update_whiteboard','create_breakout_room','assign_breakout_participants','close_breakout_room','create_webinar','register_webinar','list_attendance'].every((action) => api.includes("action === '" + action + "'"))],
+  ['Webinar registration uses a row-locked server-side RPC', migration.includes('meetwave_register_webinar') && api.includes("admin.rpc('meetwave_register_webinar'")],
+  ['Tikora auth bridge validates exact origin and source window', read('../web/lib/tikora-auth.ts').includes('event.origin !== origin') && read('../web/lib/tikora-auth.ts').includes('event.source === window.opener')],
 ]
 
 for (const [label, ok] of checks) assert.ok(ok, label)
