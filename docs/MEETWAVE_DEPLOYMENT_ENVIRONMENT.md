@@ -1,45 +1,36 @@
 # MeetWave deployment environment contract
 
-This document lists variable names and ownership. It deliberately contains no credentials or invented production values.
+This file lists configuration ownership without storing credentials.
 
 ## Standalone web frontend
 
-| Variable | Required | Purpose |
-|---|---:|---|
-| `VITE_SUPABASE_URL` | Yes | Tikora Supabase project URL used by the browser client |
-| `VITE_SUPABASE_ANON_KEY` | Yes | Public Supabase anon/publishable key only |
-| `VITE_TIKORA_ORIGIN` | Yes | Exact HTTPS origin of the signed-in Tikora parent window |
-| `VITE_TIKORA_APP_URL` | Yes | Tikora return/navigation URL |
+The current static app uses public configuration constants in `apps/web/app.js`:
+- Tikora Supabase URL and public publishable key (used for existing-account sign-in and user verification).
+- MeetWave Supabase URL and public publishable key (used as the Edge API gateway `apikey` header).
+- MeetWave Edge Function URL.
+- Exact MeetWave origin: `https://meetwave-web.onrender.com`.
 
-The current MeetWave authentication bridge keeps a short-lived Tikora access token in memory only. The parent must validate `event.source` and `event.origin`, answer `MEETWAVE_AUTH_REQUEST`, and send the token only to the exact MeetWave origin. Do not put a refresh token or private key in browser configuration.
+These values are public client configuration, not secrets. If either public key is rotated or a custom domain is added, update the app and Edge Function allowlist together. Never put service-role keys or LiveKit secrets in browser code.
 
-## Supabase Edge Function
+## Tikora embedded session bridge
 
-Supabase injects the standard project variables into deployed Edge Functions:
+Tikora embeds the standalone web app with a `parentOrigin` parameter. The parent verifies the exact MeetWave origin and iframe source, then responds to `MEETWAVE_AUTH_REQUEST` with a short-lived access token from its existing Tikora Supabase session. MeetWave keeps that token in memory only and requests a fresh token for API calls. Direct standalone access uses Tikora email/password sign-in.
 
-- `SUPABASE_URL`
-- `SUPABASE_ANON_KEY`
-- `SUPABASE_SERVICE_ROLE_KEY`
+## MeetWave Supabase Edge Function
 
-The MeetWave API additionally requires:
+Supabase injects `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY` for the deployed function. The service role is server-side only and is never returned to clients.
 
-| Variable | Required | Purpose |
-|---|---:|---|
-| `MEETWAVE_ALLOWED_ORIGIN` | Yes | Exact browser origin serving the MeetWave frontend; CORS fails closed if unset |
-| `LIVEKIT_URL` | Provider-dependent | LiveKit WebSocket endpoint |
-| `LIVEKIT_API_KEY` | Provider-dependent | Server-side LiveKit API key |
-| `LIVEKIT_API_SECRET` | Provider-dependent | Server-side LiveKit API secret |
+Optional server-only LiveKit secrets:
+- `LIVEKIT_URL`
+- `LIVEKIT_API_KEY`
+- `LIVEKIT_API_SECRET`
 
-LiveKit values must be supplied only through the authorized server-side secret store. Never expose them through `VITE_*`, source files, logs or client responses. Per the current user instruction, LiveKit credential repair/configuration is intentionally skipped; media provider tests remain blocked/unverified.
+These three values must belong to the same LiveKit project. They have not been configured in MeetWave yet. The join endpoint can establish a collaboration-only participant session, returning `mediaConfigured: false`, until all three are present. Audio/video and screen sharing remain unavailable. Do not replace them with placeholders.
+
+## Optional Node API service
+
+`apps/api/` is an alternate independent Node/PostgreSQL API foundation and is not the active deployed API. It requires `DATABASE_URL`, `TIKORA_JWKS_URL`, `TIKORA_ISSUER`, `TIKORA_AUDIENCE`, `MEETWAVE_ALLOWED_ORIGINS` and the three server-only LiveKit values. Its Render Blueprint could not be planned because the workspace requires payment information for the Starter web service. Do not deploy it with blank or placeholder values.
 
 ## Prototype server
 
-The root prototype reads `PORT` (defaults to 3000). It is an unauthenticated in-memory WebRTC starter and must not be deployed as the production MeetWave API.
-
-## Configuration validation
-
-- Origins must be exact origins (scheme + host + optional port), not wildcard URLs or path-bearing URLs.
-- Use HTTPS in production.
-- Keep Tikora's origin separate from the MeetWave frontend origin.
-- Never invent values for the production Supabase project, provider endpoint or secrets.
-- A successful frontend build with example values does not prove production environment configuration.
+The root `server.js` reads `PORT` (default 3000). It is an unauthenticated in-memory WebRTC prototype, not the production API.

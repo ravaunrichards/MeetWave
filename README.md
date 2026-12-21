@@ -1,25 +1,42 @@
 # MeetWave
 
-**Independent enterprise meeting and collaboration platform, designed for integration with Tikora.**
+**Independent enterprise meeting and collaboration product, using Zoom as the primary feature and experience reference.**
 
-Tikora remains the main social platform. MeetWave is the name of this meeting product only. Tikora LIVE remains a separate product and its existing broadcasting services, room tables and workflows must not be replaced.
+Tikora remains the main social platform. MeetWave is the meeting feature only. Tikora LIVE remains separate and its existing broadcast services, tables and workflows are not replaced.
 
-## Repository layout
+## Live project layout
 
-- `server.js`, `public/`: existing standalone WebRTC starter, preserved as the initial runnable prototype.
-- `integrations/tikora/web/`: extracted React MeetWave experience from the merged Tikora implementation.
-- `integrations/tikora/supabase/functions/`: extracted authenticated MeetWave API Edge Function.
-- `integrations/tikora/supabase/migrations/`: extracted MeetWave database migration.
-- `integrations/tikora/scripts/`: foundation contract checks.
-- `docs/`: architecture, integration and release records.
+- `apps/web/`: standalone responsive web application and meeting dashboard.
+- `supabase/functions/meetwave-api/`: authenticated MeetWave API Edge Function.
+- `database/migrations/`: MeetWave-owned schema migrations.
+- `database/snapshots/`: canonical final RLS policy snapshot.
+- `apps/api/`: independent Node API service foundation; not yet deployed as the active API.
+- `integrations/tikora/`: earlier extraction/reference material.
+- `server.js`, `public/`: preserved unauthenticated peer-to-peer prototype; development fixture only.
+- `docs/`: architecture, Zoom parity, security, deployment and execution records.
 
-## Current state and important distinction
+## Current live infrastructure
 
-The existing root application is a **prototype** using peer-to-peer WebRTC with an eight-participant cap and in-memory rooms. It is preserved for continuity, not represented as an enterprise-ready media platform.
+- MeetWave Supabase project: `phdnmwkyycstykjxocsr`, Canada Central, currently ACTIVE_HEALTHY.
+- Active API: Supabase Edge Function `meetwave-api` (version 5 at last deployment).
+- Web application: https://meetwave-web.onrender.com (Render static site; first deployment LIVE).
+- Tikora authentication is shared; the embedded Tikora experience uses a secure in-memory postMessage token bridge. Direct standalone access supports sign-in with existing Tikora credentials.
+- MeetWave owns its separate database. Tikora's existing production database and Tikora LIVE remain untouched.
 
-The Tikora React/Edge Function/Postgres foundation has been copied into `integrations/tikora/` from the merged implementation in `ravaunrichards/Tikora` PR #322. This is an extraction snapshot; the React component still expects a Tikora Supabase client adapter and must be wired through the integration package before it can build standalone.
+## Implemented API and UI foundations
 
-The migration has **not** been applied to production. The Edge Function has **not** been deployed to production. Provider connectivity, real multi-user audio/video, recording, Egress, mobile and enterprise workflows are not certified.
+Meeting creation/listing/retrieval, meeting-code joining, scheduling, secure email-token invitations, participant access, host settings, waiting-room admission, participant removal, co-host promotion, chat, polls/voting, Q&A/moderation, breakout-room metadata/assignment, hand raise and reactions.
+
+The frontend includes Tikora sign-in, dashboard, meeting creation/scheduling, meeting room, participant list, chat, polls and Q&A. Audio/video and screen sharing connect through LiveKit when valid server-side credentials are configured.
+
+## Current release blockers
+
+- LiveKit server secrets have not been configured in the MeetWave project. The API fails closed for media rather than using fake credentials. Real audio/video, screen share, recording and reconnect tests are not accepted.
+- The Supabase project is on the Free plan and remains development/staging until production backup/restore, operational and billing decisions are approved.
+- Render API Blueprint planning returned `need_payment_info`; the Edge Function is currently the active API. The Node API service is not deployed.
+- The static site's first deployment is LIVE, but auto-deploy is disabled. Latest branch changes must be deployed after merge.
+- Email delivery, signed outgoing webhooks, distributed rate limiting, SSO/SCIM, recording Egress lifecycle, transcription/captions/AI, calendar integration and full webinar/admin operations remain incomplete.
+- No two-account browser acceptance, mobile device matrix, load test, penetration test or disaster-recovery rehearsal has passed.
 
 ## Development
 
@@ -30,17 +47,22 @@ npm test
 npm start
 ```
 
-Requires Node.js 20+. Browser media access requires localhost or HTTPS.
+Independent API:
+```bash
+cd apps/api
+npm install
+npm test
+npm run check
+```
+
+Web app is static HTML/CSS/ES modules in `apps/web/`. CI checks frontend syntax/smoke tests and Deno type-checking for the Edge Function.
 
 ## Security
 
-- Never put LiveKit API secrets or Supabase service-role keys in browser code.
-- Use short-lived room-scoped media tokens generated server-side.
-- Use private recording storage and expiring signed URLs.
-- Do not claim end-to-end encryption without a complete audited design.
-- Do not apply production migrations until migration history is reconciled, SQL is reviewed, and a restorable backup/rollback plan is verified.
-- The current user instruction is to skip LiveKit credential repair; preserve existing Tikora LIVE configuration and report media-provider tests as blocked until separately authorized.
+- The Edge Function validates the Tikora access token against Tikora Auth and derives identity from the verified response.
+- MeetWave-owned tables have RLS enabled and forced; direct table grants to `anon` and `authenticated` are revoked.
+- Browser code contains only public publishable keys. Never expose the Supabase service-role key, database password or LiveKit API secret.
+- Never deploy the root unauthenticated in-memory prototype as the production API.
+- A green build, schema migration or function deployment is not proof of Zoom parity or production acceptance.
 
-## Tikora integration contract
-
-MeetWave must consume Tikora identity through a documented, server-validated integration contract. Do not create duplicate user accounts or bypass Tikora authorization. Keep Tikora LIVE and direct-call tables separate from MeetWave meeting data.
+See `docs/EXECUTION_STATUS_2026-12-21.md` for the phase-by-phase status and release gates.

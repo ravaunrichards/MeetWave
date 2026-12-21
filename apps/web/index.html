@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="theme-color" content="#101a2e"><meta name="description" content="MeetWave — enterprise video meetings inside Tikora.">
+  <title>MeetWave | Video meetings</title><link rel="stylesheet" href="./styles.css">
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+</head>
+<body>
+<div id="authView" class="auth-wrap">
+  <div class="auth-brand"><span class="brand-mark">M</span><span>MeetWave</span><small>by Tikora</small></div>
+  <section class="auth-card">
+    <p class="eyebrow">MEET • COLLABORATE • CONNECT</p>
+    <h1>Meet face to face.</h1><p class="muted">Sign in with your existing Tikora account to continue.</p>
+    <form id="loginForm"><label>Email address<input id="email" type="email" autocomplete="username" required placeholder="you@example.com"></label><label>Password<input id="password" type="password" autocomplete="current-password" required placeholder="Your Tikora password"></label><button class="btn primary full" type="submit">Sign in to MeetWave</button></form>
+    <p id="authError" class="error" role="alert"></p><p class="small muted">Your identity is verified by Tikora. MeetWave does not create a separate user account.</p>
+  </section>
+</div>
+<div id="appView" class="app hidden">
+  <aside class="sidebar">
+    <a class="brand" href="#"><span class="brand-mark">M</span><span>MeetWave</span></a>
+    <div class="workspace"><span class="workspace-dot"></span><div><b>Personal workspace</b><small>Connected to Tikora</small></div></div>
+    <nav><button class="nav-item active" data-view="home">▦ <span>Overview</span></button><button class="nav-item" data-view="meetings">▣ <span>Meetings</span></button><button class="nav-item" data-view="calendar">▤ <span>Schedule</span></button></nav>
+    <div class="sidebar-bottom"><div class="profile"><div class="avatar" id="profileAvatar">M</div><div><b id="profileName">Tikora user</b><small id="profileEmail"></small></div><button id="signOut" title="Sign out">↗</button></div><div class="platform-label">A TIKORA PRODUCT</div></div>
+  </aside>
+  <main class="main">
+    <header class="topbar"><div><p class="eyebrow">VIDEO MEETINGS</p><h1 id="pageTitle">Overview</h1></div><div class="top-actions"><button id="quickJoin" class="btn outline">Join with code</button><button id="newMeeting" class="btn primary">＋ New meeting</button></div></header>
+    <section id="homeView" class="page">
+      <div class="welcome"><div><span class="eyebrow">YOUR MEETING SPACE</span><h2>Bring everyone together.</h2><p>Start an instant meeting, schedule ahead, or join a team.</p><div class="welcome-actions"><button class="btn white" id="startInstant">Start a meeting <span>→</span></button><button class="btn glass" id="scheduleFromHero">Schedule meeting</button></div></div><div class="hero-art" aria-hidden="true"><div class="hero-orb orb-a"></div><div class="hero-orb orb-b"></div><div class="hero-window"><div class="hero-window-head"><i></i><i></i><i></i></div><div class="hero-people"><span>AR</span><span>JD</span><span>MK</span><span>+</span></div><div class="hero-controls"><i></i><i></i><i></i><i></i></div></div></div></div>
+      <div class="section-head"><div><h2>Upcoming & recent</h2><p>Meetings you host or have been invited to.</p></div><button class="text-btn" data-go="meetings">View all →</button></div>
+      <div id="meetingCards" class="meeting-cards"><div class="loading">Loading your meetings…</div></div>
+    </section>
+    <section id="meetingsView" class="page hidden"><div class="section-head"><div><h2>Your meetings</h2><p>Manage scheduled and recent meetings.</p></div><button class="btn primary" data-create>＋ Create meeting</button></div><div id="allMeetingCards" class="meeting-cards"></div></section>
+    <section id="calendarView" class="page hidden"><div class="section-head"><div><h2>Schedule a meeting</h2><p>Plan a session and share its invite.</p></div></div><form id="scheduleForm" class="form-card"><label>Meeting title<input id="scheduleTitle" maxlength="160" required placeholder="Weekly team sync"></label><div class="form-row"><label>Date and time<input id="scheduleAt" type="datetime-local" required></label><label>Participant limit<select id="scheduleLimit"><option>25</option><option selected>100</option><option>250</option><option>500</option><option>1000</option></select></label></div><label>Visibility<select id="scheduleVisibility"><option value="private">Private — invitation required</option><option value="unlisted">Unlisted</option><option value="public">Public — anyone with the code</option></select></label><button class="btn primary">Schedule meeting</button><p id="scheduleError" class="error"></p></form></section>
+    <section id="roomView" class="room-page hidden">
+      <header class="room-top"><div><p class="eyebrow">MEETING ROOM</p><h2 id="roomTitle">Meeting</h2></div><div class="room-top-right"><span class="room-code" id="roomCode"></span><button class="btn outline small-btn" id="copyInvite">Copy invite</button><button class="btn danger small-btn" id="endMeeting">End meeting</button></div></header>
+      <div id="mediaNotice" class="notice warning hidden">LiveKit credentials are not configured yet. Meeting management and collaboration tools are available, but audio/video and screen sharing are waiting for provider configuration.</div>
+      <div class="room-layout">
+        <div class="stage"><div id="videoGrid" class="video-grid"><div class="video-placeholder"><div class="avatar big" id="localAvatar">Y</div><b id="localDisplayName">You</b><span>Waiting for media connection</span></div></div>
+          <div class="toolbar"><button id="micBtn" class="tool-btn"><span>🎙</span><small>Mute</small></button><button id="camBtn" class="tool-btn"><span>▣</span><small>Stop video</small></button><button id="shareBtn" class="tool-btn"><span>▤</span><small>Share</small></button><button id="handBtn" class="tool-btn"><span>✋</span><small>Raise hand</small></button><button id="reactBtn" class="tool-btn"><span>👏</span><small>React</small></button><button id="leaveBtn" class="tool-btn leave"><span>☎</span><small>Leave</small></button></div>
+        </div>
+        <aside class="collab">
+          <div class="tabs"><button class="tab active" data-tab="chat">Chat</button><button class="tab" data-tab="people">People</button><button class="tab" data-tab="polls">Polls</button><button class="tab" data-tab="qa">Q&amp;A</button></div>
+          <div id="chatTab" class="tab-panel"><div id="messages" class="messages"><p class="empty">Messages sent here are shared with meeting participants.</p></div><form id="chatForm" class="composer"><input id="chatInput" maxlength="4000" placeholder="Message everyone…"><button>➤</button></form></div>
+          <div id="peopleTab" class="tab-panel hidden"><div class="panel-heading"><b>Participants</b><span id="peopleCount">1</span></div><div id="peopleList"></div></div>
+          <div id="pollsTab" class="tab-panel hidden"><div class="panel-heading"><b>Meeting polls</b><button id="newPoll" class="text-btn">＋ Create</button></div><div id="pollList"></div></div>
+          <div id="qaTab" class="tab-panel hidden"><div class="panel-heading"><b>Questions &amp; answers</b></div><form id="questionForm" class="composer"><input id="questionInput" maxlength="2000" placeholder="Ask a question…"><button>➤</button></form><div id="questionList"></div></div>
+        </aside>
+      </div>
+    </section>
+  </main>
+</div>
+<dialog id="createDialog"><form id="createForm" method="dialog" class="dialog-card"><button type="button" class="dialog-close" id="closeDialog">×</button><p class="eyebrow">NEW MEETING</p><h2>Create a meeting</h2><label>Meeting title<input id="createTitle" maxlength="160" required placeholder="Team meeting"></label><label>Visibility<select id="createVisibility"><option value="private">Private</option><option value="unlisted">Unlisted</option><option value="public">Public</option></select></label><label>Participant limit<select id="createLimit"><option>25</option><option selected>100</option><option>250</option><option>500</option><option>1000</option></select></label><button class="btn primary full" type="submit">Create meeting</button><p id="createError" class="error"></p></form></dialog>
+<dialog id="joinDialog"><form id="joinCodeForm" method="dialog" class="dialog-card"><button type="button" class="dialog-close" id="closeJoin">×</button><p class="eyebrow">JOIN A MEETING</p><h2>Enter meeting code</h2><label>Meeting code<input id="joinCode" maxlength="12" required placeholder="ABCDEFGH"></label><button class="btn primary full">Continue</button><p id="joinError" class="error"></p></form></dialog>
+<div id="toast" class="toast hidden" role="status"></div>
+<script type="module" src="./app.js"></script>
+</body></html>
