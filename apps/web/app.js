@@ -6,12 +6,31 @@ const MEETWAVE_URL = "https://phdnmwkyycstykjxocsr.supabase.co";
 const MEETWAVE_KEY = "sb_publishable_Arix6Seg3zyPE5cn6Hb0lA_lbh_6sLd";
 const API_URL = MEETWAVE_URL + "/functions/v1/meetwave-api";
 const auth = createClient(TIKORA_URL, TIKORA_KEY, { auth: { persistSession: true, autoRefreshToken: true } });
+const parentOrigin = new URLSearchParams(location.search).get("parentOrigin");
+const embeddedInTikora = window.parent !== window && !!parentOrigin;
+let parentToken = null;
 let session = null, currentMeeting = null, currentRole = null, room = null, micEnabled = true, cameraEnabled = true, handRaised = false, refreshTimer = null;
+function requestParentToken() {
+  if (!embeddedInTikora) return Promise.resolve(null);
+  return new Promise(resolve => {
+    const requestId = crypto.randomUUID();
+    let timer;
+    const finish = token => { clearTimeout(timer); window.removeEventListener("message", onMessage); resolve(token); };
+    const onMessage = event => {
+      if (event.source !== window.parent || event.origin !== parentOrigin || event.data?.type !== "MEETWAVE_AUTH_RESPONSE" || event.data?.requestId !== requestId) return;
+      finish(typeof event.data.token === "string" ? event.data.token : null);
+    };
+    window.addEventListener("message", onMessage);
+    window.parent.postMessage({ type: "MEETWAVE_AUTH_REQUEST", requestId }, parentOrigin);
+    timer = setTimeout(() => finish(null), 5000);
+  });
+}
 const $ = id => document.getElementById(id);
 const show = (id, yes=true) => $(id).classList.toggle("hidden", !yes);
 const toast = message => { $("toast").textContent = message; show("toast"); clearTimeout(toast.timer); toast.timer=setTimeout(()=>show("toast",false),3500); };
 async function api(action, payload={}, idem=null) {
-  const { data } = await auth.auth.getSession(); const token = data.session?.access_token;
+  const sharedToken = embeddedInTikora ? await requestParentToken() : null;
+  const { data } = await auth.auth.getSession(); const token = sharedToken || data.session?.access_token;
   if (!token) throw new Error("Your Tikora session expired. Please sign in again.");
   const headers = { "Content-Type":"application/json", "apikey":MEETWAVE_KEY, "Authorization":"Bearer "+token };
   if (idem) headers["Idempotency-Key"] = idem;
@@ -22,7 +41,7 @@ async function api(action, payload={}, idem=null) {
 }
 function setAuthView(isSignedIn) { show("authView",!isSignedIn); show("appView",isSignedIn); }
 async function loadProfile() {
-  const {data}=await auth.auth.getUser(); const user=data.user;
+  const {data}=parentToken ? await auth.auth.getUser(parentToken) : await auth.auth.getUser(); const user=data.user;
   $("profileName").textContent=user?.user_metadata?.full_name || user?.email?.split("@")[0] || "Tikora user";
   $("profileEmail").textContent=user?.email || "";
   $("profileAvatar").textContent=($("profileName").textContent[0]||"M").toUpperCase();
@@ -34,7 +53,19 @@ async function signIn(e) {
   await boot();
 }
 async function processDeepLink(){const query=new URLSearchParams(location.search);const inviteToken=query.get("invite");const queryMeeting=query.get("meeting");if(inviteToken){try{const accepted=await api("accept_invitation",{inviteToken});history.replaceState({}, "", location.pathname+"?meeting="+accepted.meetingId);await openMeeting(accepted.meetingId);}catch(e){toast(e.message);}}else if(queryMeeting){await openMeeting(queryMeeting);}}
-async function boot() { const {data}=await auth.auth.getSession(); session=data.session; setAuthView(!!session); if(session){await loadProfile(); await loadMeetings(); await processDeepLink();} }
+async function boot() {
+  if (embeddedInTikora) {
+    parentToken = await requestParentToken();
+    if (parentToken) {
+      const { data, error } = await auth.auth.getUser(parentToken);
+      if (!error && data.user) {
+        session = { user: data.user };
+        setAuthView(true); await loadProfile(); await loadMeetings(); await processDeepLink(); return;
+      }
+    }
+  }
+  const {data}=await auth.auth.getSession(); session=data.session; setAuthView(!!session); if(session){await loadProfile(); await loadMeetings(); await processDeepLink();}
+}
 function switchView(name) {
   for(const v of ["home","meetings","calendar","room"]) show(v+"View",v===name);
   $("pageTitle").textContent=({home:"Overview",meetings:"Meetings",calendar:"Schedule",room:"Meeting room"})[name];
