@@ -4,7 +4,7 @@ import { createClient } from "npm:@supabase/supabase-js@2";
 const MEETWAVE_URL = Deno.env.get("SUPABASE_URL")!;
 const MEETWAVE_SERVICE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
 const TIKORA_URL = "https://wqakxkumflxptmhwktoz.supabase.co";
-const TIKORA_PUBLISHABLE_KEY = "sb_publishable_Arix6Seg3zyPE5cn6Hb0lA_lbh_6sLd";
+const TIKORA_PUBLISHABLE_KEY = "sb_publishable_GFKf1lypvIpL92Ao-CLj2Q_Y_loD2SV";
 const LIVEKIT_URL = Deno.env.get("LIVEKIT_URL") ?? "";
 const LIVEKIT_API_KEY = Deno.env.get("LIVEKIT_API_KEY") ?? "";
 const LIVEKIT_API_SECRET = Deno.env.get("LIVEKIT_API_SECRET") ?? "";
