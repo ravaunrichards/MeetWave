@@ -1,0 +1,35 @@
+name: MeetWave extracted web build
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'integrations/tikora/web/**'
+      - '.github/workflows/meetwave-web.yml'
+  pull_request:
+    paths:
+      - 'integrations/tikora/web/**'
+      - '.github/workflows/meetwave-web.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: integrations/tikora/web
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: integrations/tikora/web/package.json
+      - run: npm install --no-audit --no-fund
+      - run: npm run build
+        env:
+          VITE_SUPABASE_URL: https://example.supabase.co
+          VITE_SUPABASE_ANON_KEY: public-build-placeholder
+          VITE_TIKORA_APP_URL: https://tikora.app
