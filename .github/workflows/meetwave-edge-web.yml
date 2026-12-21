@@ -48,4 +48,5 @@ jobs:
         with:
           deno-version: v2.x
       - name: Type-check deployed function
-        run: deno check --no-lock supabase/functions/meetwave-api/index.ts
+        run: deno install --config deno.json --node-modules-dir=auto --no-lock
+deno check --config deno.json --node-modules-dir=auto --no-lock supabase/functions/meetwave-api/index.ts
