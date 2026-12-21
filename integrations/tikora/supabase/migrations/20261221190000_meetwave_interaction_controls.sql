@@ -57,6 +57,16 @@ revoke all on table public.meetwave_question_votes from anon, authenticated;
 revoke all on table public.meetwave_hand_raises from anon, authenticated;
 revoke all on table public.meetwave_reactions from anon, authenticated;
 
+grant all on table public.meetwave_questions to service_role;
+grant all on table public.meetwave_question_votes to service_role;
+grant all on table public.meetwave_hand_raises to service_role;
+grant all on table public.meetwave_reactions to service_role;
+
+grant select on public.meetwave_questions to authenticated;
+grant select on public.meetwave_question_votes to authenticated;
+grant select on public.meetwave_hand_raises to authenticated;
+grant select on public.meetwave_reactions to authenticated;
+
 create policy "MeetWave members can read Q&A questions"
 on public.meetwave_questions for select to authenticated
 using (public.meetwave_is_member(meeting_id));
