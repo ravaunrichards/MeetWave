@@ -959,6 +959,20 @@ Deno.serve(async (request: Request) => {
     return json({ waiting: data ?? [] })
   }
 
+  if (action === 'cancel_waiting_room_request') {
+    const meetingId = typeof body.meetingId === 'string' ? body.meetingId : ''
+    if (!/^[0-9a-f-]{36}$/i.test(meetingId)) return json({ error: 'Valid meeting ID required.' }, 400)
+    const { data, error } = await admin.from('meetwave_waiting_room').delete()
+      .eq('meeting_id', meetingId).eq('user_id', userId).eq('status', 'waiting')
+      .select('id').maybeSingle()
+    if (error) return json({ error: 'Could not cancel the admission request.' }, 500)
+    if (!data) return json({ error: 'No pending admission request was found.' }, 404)
+    await admin.from('meetwave_audit_logs').insert({
+      meeting_id: meetingId, actor_id: userId, action: 'waiting_room.request_cancelled',
+    })
+    return json({ success: true })
+  }
+
   if (action === 'moderate_waiting_room') {
     const waitingId = typeof body.waitingId === 'string' ? body.waitingId : ''
     const status = body.status === 'admitted' || body.status === 'denied' ? body.status : ''
