@@ -290,10 +290,10 @@ async function dispatch(action: string, input: Record<string, unknown>, subject:
       await requireHost(meetingId, subject);
       const target = requireString(input.userSubject, "userSubject", 255);
       if (target === subject) throw new ApiError(400, "INVALID_TARGET", "Use end meeting or leave meeting for your own session");
-      const meeting = await getMeeting(meetingId);
-      await livekitAdminRequest("RemoveParticipant", { room: meeting.meeting_code, identity: target }, meeting.meeting_code);
       const targetRole = await meetingRole(meetingId, target);
       if (!targetRole || targetRole === "host" || (await meetingRole(meetingId, subject)) === "co_host" && targetRole === "co_host") throw new ApiError(403, "INVALID_TARGET", "You cannot remove this meeting role");
+      const meeting = await getMeeting(meetingId);
+      await livekitAdminRequest("RemoveParticipant", { room: meeting.meeting_code, identity: target }, meeting.meeting_code);
       const { error } = await db.from("mw_participants").update({ status: "removed", updated_at: new Date().toISOString() }).eq("meeting_id", meetingId).eq("user_subject", target);
       if (error) throw new ApiError(500, "DATABASE_ERROR", "Unable to remove participant");
       await db.from("mw_meeting_access").delete().eq("meeting_id", meetingId).eq("user_subject", target);

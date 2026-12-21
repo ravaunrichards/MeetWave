@@ -2,7 +2,7 @@
 
 Function: `meetwave-api`  
 Project: `phdnmwkyycstykjxocsr`  
-Status at last verification: `ACTIVE`, version 12  
+Status at last verification: `ACTIVE`, version 13  
 Gateway JWT verification: disabled for this function because it accepts Tikora-issued tokens and performs its own Tikora Auth verification.
 
 ## Authentication

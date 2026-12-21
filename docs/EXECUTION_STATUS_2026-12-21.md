@@ -156,3 +156,10 @@ A green Edge Function deployment, database migration or static-site deploy is no
 - Added a participant waiting-status endpoint so waiting users automatically resume the meeting after host admission.
 - Added a meeting reaction feed to the room UI.
 - These controls are implemented but provider-backed LiveKit behavior remains untested until the correct server credentials are configured.
+
+
+### Security patch — LiveKit eviction authorization order
+
+- Deployed MeetWave Edge Function version 13 after moving target-role authorization ahead of LiveKit RoomService eviction.
+- A regression test verifies that host/co-host authorization completes before provider-side participant removal.
+- Repository synchronization and CI for PR #9 are pending; the live function has already received the correction.
