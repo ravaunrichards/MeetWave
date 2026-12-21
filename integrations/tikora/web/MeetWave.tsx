@@ -607,7 +607,14 @@ export default function MeetWave({ onClose }: { onClose: () => void }) {
             <h2>Waiting for the host</h2>
             <p>Your request to join has been sent. You can check again after the host reviews your request.</p>
             <button className="meetwave-primary" disabled={busy} onClick={() => void join(waitingMeetingCode)}>{busy ? 'Checking…' : 'Check admission status'}</button>
-            <button className="meetwave-secondary" onClick={() => { setWaitingForAdmission(false); setWaitingMeetingCode('') }}>Cancel request view</button>
+            <button className="meetwave-secondary" onClick={() => void (async () => {
+              try {
+                await callMeetWave('cancel_waiting_room_request', { meetingId: activeMeeting?.id })
+                setWaitingForAdmission(false)
+                setWaitingMeetingCode('')
+                setNotice('Your pending admission request was cancelled.')
+              } catch (err) { setError(err instanceof Error ? err.message : 'Could not cancel your admission request.') }
+            })()}>Cancel request</button>
           </section>}
           <section className="meetwave-panel meetwave-create-panel">
             <span className="meetwave-kicker">START OR SCHEDULE</span>
