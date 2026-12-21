@@ -274,6 +274,12 @@ async function dispatch(action: string, input: Record<string, unknown>, subject:
       await audit(invite.meeting_id, subject, "invitation.accepted", { invitationId: invite.id });
       return { accepted: true, meetingId: invite.meeting_id };
     }
+    case "get_waiting_status": {
+      const { data, error } = await db.from("mw_waiting_room").select("status,requested_at,reviewed_at").eq("meeting_id", meetingId).eq("user_subject", subject).maybeSingle();
+      if (error) throw new ApiError(500, "DATABASE_ERROR", "Unable to check waiting-room status");
+      if (!data) throw new ApiError(404, "WAITING_REQUEST_NOT_FOUND", "No waiting-room request exists");
+      return { waitingStatus: data.status };
+    }
     case "list_waiting_room": {
       await requireHost(meetingId, subject);
       const { data, error } = await db.from("mw_waiting_room").select("user_subject,status,requested_at").eq("meeting_id", meetingId).eq("status", "waiting").order("requested_at");
