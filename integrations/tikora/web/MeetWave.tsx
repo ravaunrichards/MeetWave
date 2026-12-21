@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Room, RoomEvent, Track, type Participant } from 'livekit-client'
 import { supabase } from './lib/supabase'
+import { getTikoraAccessToken } from './lib/tikora-auth'
 import './meetwave.css'
 
 type Meeting = {
@@ -21,8 +22,13 @@ type Invitee = { id: string; username: string; display_name: string }
 type ActiveMeeting = { id: string; title: string; role: string; roomName: string; meetingCode: string }
 
 async function callMeetWave<T>(action: string, values: Record<string, unknown> = {}): Promise<T> {
-  if (!supabase) throw new Error('Tikora is not connected to Supabase.')
-  const { data, error } = await supabase.functions.invoke('meetwave-api', { body: { action, ...values } })
+  if (!supabase) throw new Error('MeetWave service configuration is missing.')
+  const accessToken = getTikoraAccessToken()
+  if (!accessToken) throw new Error('Your Tikora session expired. Reopen MeetWave from Tikora to reconnect.')
+  const { data, error } = await supabase.functions.invoke('meetwave-api', {
+    body: { action, ...values },
+    headers: { Authorization: 'Bearer ' + accessToken },
+  })
   if (error) throw new Error(error.message || 'MeetWave request failed.')
   if (data?.error) throw new Error(String(data.error))
   return data as T
@@ -103,12 +109,16 @@ export default function MeetWave({ onClose }: { onClose: () => void }) {
   }, [])
 
   const join = useCallback(async (code: string) => {
+    let connectingRoom: Room | null = null
+    let joiningMeetingId: string | null = null
     setBusy(true)
     setError('')
     setNotice('')
     try {
       const result = await callMeetWave<{ url: string; token: string; meeting: ActiveMeeting }>('join', { meetingCode: code })
+      joiningMeetingId = result.meeting.id
       const nextRoom = new Room({ adaptiveStream: true, dynacast: true })
+      connectingRoom = nextRoom
       nextRoom.on(RoomEvent.ParticipantConnected, () => syncParticipants(nextRoom))
       nextRoom.on(RoomEvent.ParticipantDisconnected, () => syncParticipants(nextRoom))
       nextRoom.on(RoomEvent.TrackSubscribed, () => syncParticipants(nextRoom))
@@ -138,6 +148,8 @@ export default function MeetWave({ onClose }: { onClose: () => void }) {
       setNotice('Connected to MeetWave. Your microphone and camera are off until you enable them.')
       void refreshMeetings()
     } catch (err) {
+      if (connectingRoom) await connectingRoom.disconnect().catch(() => undefined)
+      if (joiningMeetingId) await callMeetWave('leave', { meetingId: joiningMeetingId }).catch(() => undefined)
       setError(err instanceof Error ? err.message : 'Could not join this meeting.')
     } finally {
       setBusy(false)
@@ -283,6 +295,9 @@ export default function MeetWave({ onClose }: { onClose: () => void }) {
   useEffect(() => {
     const client = supabase
     if (!activeMeeting || !client) return
+    const token = getTikoraAccessToken()
+    if (!token) return
+    client.realtime.setAuth(token)
     const channel = client.channel('meetwave-chat:' + activeMeeting.id)
       .on('postgres_changes', {
         event: 'INSERT',
