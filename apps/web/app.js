@@ -89,7 +89,7 @@ async function openMeeting(id) {
     $("localDisplayName").textContent=$("profileName").textContent; $("localAvatar").textContent=$("profileAvatar").textContent;
     switchView("room"); show("mediaNotice",false);
     const joined=await api("join_meeting",{meetingId:id});
-    if(joined.waiting){$("mediaNotice").textContent="You are in the waiting room. The host must admit you.";show("mediaNotice");return;}
+    if(joined.waiting){$("mediaNotice").textContent="You are in the waiting room. The host must admit you.";show("mediaNotice");if(refreshTimer)clearInterval(refreshTimer);refreshTimer=setInterval(async()=>{try{const state=await api("get_waiting_status",{meetingId:id});if(state.waitingStatus==="admitted"){clearInterval(refreshTimer);refreshTimer=null;toast("The host admitted you.");await openMeeting(id);}else if(state.waitingStatus==="denied"){clearInterval(refreshTimer);refreshTimer=null;$("mediaNotice").textContent="The host did not admit this request.";}}catch(e){if(e.message.includes("No waiting-room request")){clearInterval(refreshTimer);refreshTimer=null;}}},4000);return;}
     if(!joined.mediaConfigured){$("mediaNotice").textContent="LiveKit media is not configured yet. Chat, participant management, polls and Q&A are available; audio/video and screen sharing are not yet active.";show("mediaNotice");}
     else await connectLiveKit(joined);
     await refreshRoom();
