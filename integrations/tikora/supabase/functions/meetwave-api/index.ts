@@ -609,8 +609,11 @@ Deno.serve(async (request: Request) => {
     const { data: participants } = await admin.from('meetwave_participants').select('id,user_id')
       .eq('meeting_id', meetingId).in('user_id', participantIds).eq('status', 'joined')
     if ((participants ?? []).length !== participantIds.length) return json({ error: 'Every assigned account must be an active meeting participant.' }, 400)
-    const assignments = (participants ?? []).map((participant) => ({ breakout_room_id: breakoutRoomId, participant_id: participant.id }))
-    const { error } = await admin.from('meetwave_breakout_assignments').upsert(assignments, { onConflict: 'breakout_room_id,participant_id' })
+    const participantRecordIds = (participants ?? []).map((participant) => participant.id)
+    const { error: clearError } = await admin.from('meetwave_breakout_assignments').delete().in('participant_id', participantRecordIds)
+    if (clearError) return json({ error: 'Could not clear previous breakout assignments.' }, 500)
+    const assignments = participantRecordIds.map((participantId) => ({ breakout_room_id: breakoutRoomId, participant_id: participantId }))
+    const { error } = await admin.from('meetwave_breakout_assignments').insert(assignments)
     if (error) return json({ error: 'Could not save breakout assignments.' }, 500)
     return json({ assigned: assignments.length })
   }
@@ -646,15 +649,25 @@ Deno.serve(async (request: Request) => {
   if (action === 'register_webinar') {
     const webinarId = typeof body.webinarId === 'string' ? body.webinarId : ''
     if (!/^[0-9a-f-]{36}$/i.test(webinarId)) return json({ error: 'Valid webinar ID required.' }, 400)
-    const { data: webinar } = await admin.from('meetwave_webinars').select('id,capacity').eq('id', webinarId).maybeSingle()
+    const { data: webinar } = await admin.from('meetwave_webinars').select('id,meeting_id,capacity').eq('id', webinarId).maybeSingle()
     if (!webinar) return json({ error: 'Webinar not found.' }, 404)
-    const { count } = await admin.from('meetwave_webinar_registrations')
-      .select('id', { count: 'exact', head: true }).eq('webinar_id', webinarId).eq('status', 'registered')
-    if ((count ?? 0) >= webinar.capacity) return json({ error: 'Webinar registration is full.' }, 409)
-    const { data, error } = await admin.from('meetwave_webinar_registrations').upsert({
-      webinar_id: webinarId, user_id: userId, status: 'registered',
-    }, { onConflict: 'webinar_id,user_id' }).select('id,status,created_at').single()
-    if (error) return json({ error: 'Could not register for the webinar.' }, 500)
+    const { data: meeting } = await admin.from('meetwave_meetings').select('id,host_id,visibility,status').eq('id', webinar.meeting_id).maybeSingle()
+    if (!meeting || ['ended', 'cancelled'].includes(meeting.status)) return json({ error: 'Webinar is no longer available.' }, 409)
+    if (meeting.visibility === 'private' && meeting.host_id !== userId) {
+      const { data: invitation } = await admin.from('meetwave_invitations').select('id')
+        .eq('meeting_id', meeting.id).eq('invitee_id', userId).eq('status', 'pending')
+        .gt('expires_at', new Date().toISOString()).maybeSingle()
+      if (!invitation) return json({ error: 'A valid invitation is required to register for this private webinar.' }, 403)
+    }
+    const { data: registrationId, error } = await admin.rpc('meetwave_register_webinar', {
+      p_webinar_id: webinarId, p_user_id: userId,
+    })
+    if (error || !registrationId) {
+      const isFull = /registration is full/i.test(error?.message ?? '')
+      return json({ error: isFull ? 'Webinar registration is full.' : 'Could not register for the webinar.' }, isFull ? 409 : 500)
+    }
+    const { data } = await admin.from('meetwave_webinar_registrations')
+      .select('id,status,created_at').eq('id', registrationId).single()
     return json({ registration: data })
   }
 
