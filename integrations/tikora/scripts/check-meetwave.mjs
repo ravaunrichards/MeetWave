@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs'
 
 const read = (path) => readFileSync(new URL(path, import.meta.url), 'utf8')
 const migration = read('../supabase/migrations/20261221140000_meetwave_core.sql')
+const interactionMigration = read('../supabase/migrations/20261221190000_meetwave_interaction_controls.sql')
 const api = read('../supabase/functions/meetwave-api/index.ts')
 const ui = read('../web/MeetWave.tsx')
 const adapter = read('../web/lib/supabase.ts')
@@ -34,6 +35,15 @@ const checks = [
   ['API exposes persisted co-host, poll, whiteboard, breakout, webinar and attendance actions', ['assign_cohost','create_poll','vote_poll','close_poll','create_whiteboard','update_whiteboard','create_breakout_room','assign_breakout_participants','close_breakout_room','create_webinar','register_webinar','list_attendance'].every((action) => api.includes("action === '" + action + "'"))],
   ['Webinar registration uses a row-locked server-side RPC', migration.includes('meetwave_register_webinar') && api.includes("admin.rpc('meetwave_register_webinar'")],
   ['Tikora auth bridge validates exact origin and source window', read('../web/lib/tikora-auth.ts').includes('event.origin !== origin') && read('../web/lib/tikora-auth.ts').includes('event.source === window.opener')],
+  ['Q&A questions and votes have constrained schema and uniqueness', interactionMigration.includes('meetwave_questions') && interactionMigration.includes('meetwave_question_votes') && interactionMigration.includes('primary key (question_id, user_id)')],
+  ['Hand raising is unique per participant and meeting', interactionMigration.includes('meetwave_hand_raises') && interactionMigration.includes('primary key (meeting_id, user_id)')],
+  ['Reactions use a fixed allowed vocabulary and lookup index', interactionMigration.includes("'thumbs_up', 'clap', 'heart', 'laugh', 'wow', 'celebrate'") && interactionMigration.includes('meetwave_reactions_meeting_created_idx')],
+  ['Interaction tables enable RLS and revoke direct client writes', ['meetwave_questions','meetwave_question_votes','meetwave_hand_raises','meetwave_reactions'].every((table) => interactionMigration.includes('alter table public.' + table + ' enable row level security') && interactionMigration.includes('revoke all on table public.' + table + ' from anon, authenticated'))],
+  ['Interaction records are added to Supabase Realtime', interactionMigration.includes("'meetwave_questions','meetwave_question_votes','meetwave_hand_raises','meetwave_reactions'") && interactionMigration.includes('alter publication supabase_realtime add table')],
+  ['Q&A API requires membership and role-gates moderation', api.includes("action === 'ask_question'") && api.includes("action === 'moderate_question'") && api.includes('Only the host, co-host or presenter can moderate Q&A.')],
+  ['Question voting and hand raises require active membership', api.includes("action === 'vote_question'") && api.includes("action === 'toggle_hand_raise'") && api.includes(".eq('status', 'joined')")],
+  ['Reactions validate vocabulary and enforce a rate limit', api.includes("action === 'send_reaction'") && api.includes('allowedReactions') && api.includes('Please wait before sending another reaction.')],
+  ['MeetWave UI exposes Q&A, voting, hand raising and reactions', ui.includes('askQuestion') && ui.includes('voteQuestion') && ui.includes('toggleHandRaise') && ui.includes('sendReaction')],
 ]
 
 for (const [label, ok] of checks) assert.ok(ok, label)
