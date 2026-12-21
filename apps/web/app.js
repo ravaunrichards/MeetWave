@@ -42,8 +42,10 @@ async function api(action, payload={}, idem=null) {
 function setAuthView(isSignedIn) { show("authView",!isSignedIn); show("appView",isSignedIn); }
 async function loadProfile() {
   const {data}=parentToken ? await auth.auth.getUser(parentToken) : await auth.auth.getUser(); const user=data.user;
-  $("profileName").textContent=user?.user_metadata?.full_name || user?.email?.split("@")[0] || "Tikora user";
-  $("profileEmail").textContent=user?.email || "";
+  $("profileName").textContent=user?.user_metadata?.full_name || user?.user_metadata?.username || "Tikora user";
+  // Never expose the account email in the embedded MeetWave interface.
+  $("profileEmail").textContent="";
+  $("profileEmail").hidden=true;
   $("profileAvatar").textContent=($("profileName").textContent[0]||"M").toUpperCase();
 }
 async function signIn(e) {
