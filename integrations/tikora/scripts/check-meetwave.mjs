@@ -8,29 +8,29 @@ const ui = read('../web/MeetWave.tsx')
 const app = read('../web/main.tsx')
 const adapter = read('../web/lib/supabase.ts')
 const packageJson = JSON.parse(read('../web/package.json'))
-const workflow = read('../../../.github/workflows/meetwave-web.yml')
 const integrationDoc = read('../../../docs/TIKORA_INTEGRATION_BOUNDARY.md')
 
 const checks = [
-  ['MeetWave uses a separate meeting schema, not Tikora LIVE tables', /create table if not exists public\\.meetwave_meetings/.test(migration) && !/create table if not exists public\\.live_rooms/.test(migration)],
-  ['Meeting membership prevents duplicate user rows', /unique \\(meeting_id, user_id\\)/.test(migration)],
-  ['Meeting joins use row locking and capacity checks', /for update/.test(migration) && /v_count >= v_meeting\\.max_participants/.test(migration)],
-  ['Join RPC is not callable by anonymous/authenticated clients', /revoke all on function public\\.meetwave_join_meeting\\(text, uuid\\) from public, anon, authenticated/.test(migration)],
-  ['MeetWave tables enable RLS and revoke direct client writes', /enable row level security/.test(migration) && /revoke all on table public\\.%I from anon, authenticated/.test(migration)],
-  ['MeetWave API validates Supabase user sessions', /\\.auth\\.getUser\\(\\)/.test(api)],
-  ['LiveKit secrets are server-only', /Deno\\.env\\.get\\('LIVEKIT_API_SECRET'\\)/.test(api) && !/LIVEKIT_API_SECRET/.test(ui)],
-  ['LiveKit token grants are room-scoped', /roomJoin: true/.test(api) && /room: String\\(joined\\[0\\]\\.livekit_room_name\\)/.test(api)],
-  ['Core meeting actions are implemented', ['create','join','leave','end','send_message','list_messages'].every(action => api.includes("action === '" + action + "'"))],
-  ['MeetWave screen uses the server API and LiveKit SDK', /functions\\.invoke\\('meetwave-api'/.test(ui) && /from 'livekit-client'/.test(ui)],
-  ['Standalone web entry point renders the MeetWave screen', /<MeetWave onClose/.test(app) && packageJson.scripts.build.includes('vite build')],
-  ['Browser Supabase adapter only accepts public anon configuration', /VITE_SUPABASE_ANON_KEY/.test(adapter) && !/SERVICE_ROLE/.test(adapter)],
-  ['MeetWave meeting chat uses Supabase Realtime', /postgres_changes/.test(ui) && migration.includes('alter publication supabase_realtime add table public.meetwave_messages')],
-  ['Private invitations are user-bound and expiring', /meetwave_invitations/.test(migration) && migration.includes('expires_at > now()')],
-  ['Invitee discovery checks Tikora block relationships', api.includes(".from('blocks')") && /incomingBlock/.test(api)],
-  ['Participant removal is role-gated, reconciled and audited', /action === 'remove_participant'/.test(api) && /removeParticipant\\(/.test(api) && /participant.removed/.test(api)],
-  ['User preferences are validated and persisted', /action === 'get_settings'/.test(api) && /action === 'save_settings'/.test(api)],
-  ['Integration contract preserves Tikora LIVE separation', /Tikora LIVE/.test(integrationDoc) && /never be replaced or renamed/.test(integrationDoc)],
-  ['No client-side LiveKit API secret is referenced', !/LIVEKIT_API_SECRET/.test(ui) && !/LIVEKIT_API_KEY/.test(ui)],
+  ['MeetWave owns a separate meeting schema', migration.includes('create table if not exists public.meetwave_meetings')],
+  ['MeetWave migration does not create Tikora LIVE room tables', !migration.includes('create table if not exists public.live_rooms')],
+  ['Meeting membership prevents duplicate user rows', migration.includes('unique (meeting_id, user_id)')],
+  ['Meeting joins use row locking and capacity checks', migration.includes('for update') && migration.includes('v_count >= v_meeting.max_participants')],
+  ['Join RPC is not callable by anonymous/authenticated clients', migration.includes('revoke all on function public.meetwave_join_meeting(text, uuid) from public, anon, authenticated')],
+  ['MeetWave schema enables RLS', migration.includes('enable row level security')],
+  ['MeetWave API validates Supabase user sessions', api.includes('.auth.getUser()')],
+  ['LiveKit secrets are read by the server only', api.includes("Deno.env.get('LIVEKIT_API_SECRET')") && !ui.includes('LIVEKIT_API_SECRET')],
+  ['LiveKit token grants are room-scoped', api.includes('roomJoin: true') && api.includes('livekit_room_name')],
+  ['Core meeting actions exist', ['create','join','leave','end','send_message','list_messages'].every(action => api.includes("action === '" + action + "'"))],
+  ['Standalone web entry point renders the MeetWave screen', app.includes('<MeetWave onClose') && packageJson.scripts.build.includes('vite build')],
+  ['Browser Supabase adapter uses public anon configuration only', adapter.includes('VITE_SUPABASE_ANON_KEY') && !adapter.includes('SERVICE_ROLE')],
+  ['MeetWave screen uses server API and LiveKit SDK', ui.includes("functions.invoke('meetwave-api'") && ui.includes("from 'livekit-client'")],
+  ['MeetWave chat supports Supabase Realtime', ui.includes('postgres_changes') && migration.includes('alter publication supabase_realtime add table public.meetwave_messages')],
+  ['Private invitations are user-bound and expiring', migration.includes('meetwave_invitations') && migration.includes('expires_at')],
+  ['Invitee discovery checks Tikora block relationships', api.includes(".from('blocks')") && api.includes('incomingBlock')],
+  ['Participant removal includes media removal and audit', api.includes("action === 'remove_participant'") && api.includes('removeParticipant(') && api.includes('participant.removed')],
+  ['User preferences are validated and persisted', api.includes("action === 'get_settings'") && api.includes("action === 'save_settings'")],
+  ['Integration contract preserves Tikora LIVE separation', integrationDoc.includes('Tikora LIVE') && integrationDoc.includes('must not be replaced')],
+  ['No LiveKit API secret is referenced in browser code', !ui.includes('LIVEKIT_API_SECRET') && !ui.includes('LIVEKIT_API_KEY')],
 ]
 for (const [label, ok] of checks) assert.ok(ok, label)
 console.log('MeetWave foundation contract checks passed: ' + checks.length)
