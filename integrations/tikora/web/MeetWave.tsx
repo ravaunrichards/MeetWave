@@ -144,7 +144,7 @@ export default function MeetWave({ onClose }: { onClose: () => void }) {
 
   const createPoll = async () => {
     if (!activeMeeting) return
-    const options = pollOptionsDraft.split(/\\r?\\n/).map((value) => value.trim()).filter(Boolean)
+    const options = pollOptionsDraft.split('\n').map((value) => value.trim()).filter(Boolean)
     try {
       const result = await callMeetWave<{ poll: Poll }>('create_poll', { meetingId: activeMeeting.id, question: pollQuestion, options })
       setPolls((current) => [...current, result.poll])
@@ -548,7 +548,7 @@ export default function MeetWave({ onClose }: { onClose: () => void }) {
               {(activeMeeting?.role === 'host' || activeMeeting?.role === 'co_host' || activeMeeting?.role === 'presenter') && <div className="meetwave-tool-form">
                 <input value={pollQuestion} onChange={(event) => setPollQuestion(event.target.value)} placeholder="Ask a question" maxLength={1000} />
                 <textarea value={pollOptionsDraft} onChange={(event) => setPollOptionsDraft(event.target.value)} placeholder="One option per line" rows={3} />
-                <button onClick={() => void createPoll()} disabled={!pollQuestion.trim() || pollOptionsDraft.split(/\\r?\\n/).filter((value) => value.trim()).length < 2}>Create poll</button>
+                <button onClick={() => void createPoll()} disabled={!pollQuestion.trim() || pollOptionsDraft.split('\n').filter((value) => value.trim()).length < 2}>Create poll</button>
               </div>}
               {polls.map((poll) => <article className="meetwave-tool-card" key={poll.id}>
                 <strong>{poll.question}</strong><small>{poll.status}</small>
