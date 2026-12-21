@@ -2,14 +2,14 @@
 
 Function: `meetwave-api`  
 Project: `phdnmwkyycstykjxocsr`  
-Status at last verification: `ACTIVE`, version 5  
+Status at last verification: `ACTIVE`, version 6  
 Gateway JWT verification: disabled for this function because it accepts Tikora-issued tokens and performs its own Tikora Auth verification.
 
 ## Authentication
 
 The function requires a bearer token. It calls the Tikora Auth `/auth/v1/user` endpoint with the Tikora public publishable key and the supplied access token. It derives the subject from the verified user response. It never trusts a client-supplied subject.
 
-The MeetWave Supabase project injects its own `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY`; the latter remains server-side. The function performs explicit meeting membership and role checks for each action.
+The MeetWave Supabase project injects its own `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY`; the latter remains server-side. The function performs explicit meeting membership and role checks for each action. Meeting creation uses an advisory transaction lock for idempotency; admission locks the meeting row and checks capacity atomically; question voting is de-duplicated transactionally.
 
 ## CORS
 
