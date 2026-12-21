@@ -21,3 +21,11 @@ test("web app calls the independent MeetWave Edge API with separate public keys"
 test("browser bundle does not contain server-side secrets", () => {
   assert.doesNotMatch(app, /SUPABASE_SERVICE_ROLE_KEY|LIVEKIT_API_SECRET|DATABASE_URL|postgresql:\/\//i);
 });
+
+test("embedded Tikora authentication uses exact-origin postMessage and in-memory tokens", () => {
+  assert.match(app, /MEETWAVE_AUTH_REQUEST/);
+  assert.match(app, /MEETWAVE_AUTH_RESPONSE/);
+  assert.match(app, /event\.source !== window\.parent/);
+  assert.match(app, /event\.origin !== parentOrigin/);
+  assert.doesNotMatch(app, /localStorage\.setItem\([^\n]*(access_token|refresh_token)/i);
+});
