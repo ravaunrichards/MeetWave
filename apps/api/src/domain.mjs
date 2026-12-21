@@ -1,3 +1,5 @@
+import { randomBytes } from 'node:crypto';
+
 export function parseMeetingInput(body = {}) {
   const title = typeof body.title === 'string' ? body.title.trim() : '';
   if (!title || title.length > 160) {
@@ -33,7 +35,7 @@ export function parseMeetingInput(body = {}) {
 
 export function makeMeetingCode(bytes = 6) {
   const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
-  const values = crypto.getRandomValues(new Uint8Array(bytes));
+  const values = randomBytes(bytes);
   return Array.from(values, value => alphabet[value % alphabet.length]).join('');
 }
 
