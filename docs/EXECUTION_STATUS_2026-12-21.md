@@ -146,3 +146,13 @@ A green Edge Function deployment, database migration or static-site deploy is no
 - Opened Tikora integration PR #333 to embed the standalone MeetWave workspace and pass only short-lived Tikora access tokens after exact origin and iframe-source checks.
 - MeetWave CI had passed API tests, frontend smoke/syntax checks and Edge Function type-check at commit `5f4a5cdbd51aa30c3906a371dee2c1d954c67ba2`; newer database/API changes and docs require their own final checks before merge.
 - Tikora PR #333 is open; its frontend build, responsive browser smoke and Android build checks are pending.
+
+
+### Additional execution update — LiveKit host controls and waiting-room UX
+
+- Deployed MeetWave Edge Function version 12.
+- Added server-side LiveKit RoomService administration: host participant removal calls `RemoveParticipant`, and ending a meeting calls `DeleteRoom` when the three LiveKit server secrets are configured. If credentials are absent, the API remains in collaboration-only mode.
+- Tightened host-only end-meeting and co-host promotion permissions, verified waiting-room requests before admission/denial, enforced chat restrictions, webinar registration capacity and breakout assignment membership.
+- Added a participant waiting-status endpoint so waiting users automatically resume the meeting after host admission.
+- Added a meeting reaction feed to the room UI.
+- These controls are implemented but provider-backed LiveKit behavior remains untested until the correct server credentials are configured.
