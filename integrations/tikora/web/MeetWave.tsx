@@ -27,6 +27,7 @@ type Webinar = { id: string; capacity: number; registration_required: boolean }
 type Question = { id: string; user_id: string; body: string; status: 'submitted' | 'approved' | 'answered' | 'dismissed'; vote_count: number; created_at: string }
 type HandRaise = { user_id: string; raised_at: string }
 type ReactionEvent = { id: string; user_id: string; reaction: string; created_at: string }
+type WaitingEntry = { id: string; user_id: string; requested_at: string }
 
 async function callMeetWave<T>(action: string, values: Record<string, unknown> = {}): Promise<T> {
   if (!supabase) throw new Error('MeetWave service configuration is missing.')
@@ -109,6 +110,10 @@ export default function MeetWave({ onClose }: { onClose: () => void }) {
   const [handRaised, setHandRaised] = useState(false)
   const [handRaises, setHandRaises] = useState<HandRaise[]>([])
   const [recentReactions, setRecentReactions] = useState<ReactionEvent[]>([])
+  const [waitingForAdmission, setWaitingForAdmission] = useState(false)
+  const [waitingMeetingCode, setWaitingMeetingCode] = useState('')
+  const [waitingRoomEnabled, setWaitingRoomEnabled] = useState(false)
+  const [waitingEntries, setWaitingEntries] = useState<WaitingEntry[]>([])
 
   const refreshMeetings = useCallback(async () => {
     const result = await callMeetWave<{ meetings: Meeting[] }>('list')
@@ -148,6 +153,12 @@ export default function MeetWave({ onClose }: { onClose: () => void }) {
       .then((result) => { if (mounted) setHandRaised(Boolean(result.raised)) })
       .catch(() => { if (mounted) setHandRaised(false) })
     if (activeMeeting.role === 'host' || activeMeeting.role === 'co_host') {
+      void callMeetWave<{ enabled: boolean }>('get_waiting_room', { meetingId: activeMeeting.id })
+        .then((result) => { if (mounted) setWaitingRoomEnabled(result.enabled) })
+        .catch(() => { if (mounted) setWaitingRoomEnabled(false) })
+      void callMeetWave<{ waiting: WaitingEntry[] }>('list_waiting_room', { meetingId: activeMeeting.id })
+        .then((result) => { if (mounted) setWaitingEntries(result.waiting || []) })
+        .catch(() => { if (mounted) setWaitingEntries([]) })
       void callMeetWave<{ attendance: Array<Record<string, unknown>> }>('list_attendance', { meetingId: activeMeeting.id })
         .then((result) => { if (mounted) setAttendance(result.attendance || []) })
         .catch(() => { if (mounted) setAttendance([]) })
@@ -157,6 +168,23 @@ export default function MeetWave({ onClose }: { onClose: () => void }) {
     }
     return () => { mounted = false }
   }, [activeMeeting?.id, activeMeeting?.role])
+
+  const updateWaitingRoom = async (enabled: boolean) => {
+    if (!activeMeeting) return
+    try {
+      const result = await callMeetWave<{ enabled: boolean }>('set_waiting_room', { meetingId: activeMeeting.id, enabled })
+      setWaitingRoomEnabled(result.enabled)
+      setNotice(result.enabled ? 'Waiting room enabled for new participants.' : 'Waiting room disabled.')
+    } catch (err) { setError(err instanceof Error ? err.message : 'Could not update waiting room.') }
+  }
+
+  const moderateWaitingEntry = async (waitingId: string, status: 'admitted' | 'denied') => {
+    try {
+      await callMeetWave('moderate_waiting_room', { waitingId, status })
+      setWaitingEntries((current) => current.filter((entry) => entry.id !== waitingId))
+      setNotice(status === 'admitted' ? 'Participant admitted.' : 'Participant denied.')
+    } catch (err) { setError(err instanceof Error ? err.message : 'Could not moderate waiting room entry.') }
+  }
 
   const askQuestion = async () => {
     if (!activeMeeting || !questionDraft.trim()) return
@@ -295,7 +323,16 @@ export default function MeetWave({ onClose }: { onClose: () => void }) {
     setError('')
     setNotice('')
     try {
-      const result = await callMeetWave<{ url: string; token: string; meeting: ActiveMeeting }>('join', { meetingCode: code })
+      const result = await callMeetWave<{ waiting?: boolean; message?: string; url?: string; token?: string; meeting?: ActiveMeeting }>('join', { meetingCode: code })
+      if (result.waiting) {
+        setWaitingForAdmission(true)
+        setWaitingMeetingCode(code)
+        setNotice(result.message || 'Waiting for the host to admit you.')
+        return
+      }
+      if (!result.url || !result.token || !result.meeting) throw new Error('MeetWave returned an incomplete meeting connection.')
+      setWaitingForAdmission(false)
+      setWaitingMeetingCode('')
       joiningMeetingId = result.meeting.id
       const nextRoom = new Room({ adaptiveStream: true, dynacast: true })
       connectingRoom = nextRoom
@@ -543,6 +580,13 @@ export default function MeetWave({ onClose }: { onClose: () => void }) {
 
       {!room ? (
         <div className="meetwave-dashboard">
+          {waitingForAdmission && <section className="meetwave-panel meetwave-waiting-card" role="status">
+            <span className="meetwave-kicker">WAITING ROOM</span>
+            <h2>Waiting for the host</h2>
+            <p>Your request to join has been sent. You can check again after the host reviews your request.</p>
+            <button className="meetwave-primary" disabled={busy} onClick={() => void join(waitingMeetingCode)}>{busy ? 'Checking…' : 'Check admission status'}</button>
+            <button className="meetwave-secondary" onClick={() => { setWaitingForAdmission(false); setWaitingMeetingCode('') }}>Cancel request view</button>
+          </section>}
           <section className="meetwave-panel meetwave-create-panel">
             <span className="meetwave-kicker">START OR SCHEDULE</span>
             <h2>Bring everyone together</h2>
@@ -629,6 +673,16 @@ export default function MeetWave({ onClose }: { onClose: () => void }) {
               {invitees.map((invitee) => <div className="meetwave-invite-result" key={invitee.id}>
                 <span><strong>{invitee.display_name}</strong><small>@{invitee.username}</small></span>
                 <button onClick={() => void inviteUser(invitee)}>Invite</button>
+              </div>)}
+            </section>}
+            {(activeMeeting?.role === 'host' || activeMeeting?.role === 'co_host') && <section className="meetwave-invite-panel">
+              <span className="meetwave-kicker">ADMISSION</span><h2>Waiting room</h2>
+              {activeMeeting?.role === 'host' && <label className="meetwave-setting"><span>Require host admission for new participants</span><input type="checkbox" checked={waitingRoomEnabled} onChange={(event) => void updateWaitingRoom(event.target.checked)} /></label>}
+              <p>{waitingEntries.length} participant(s) waiting.</p>
+              {waitingEntries.map((entry) => <div className="meetwave-invite-result" key={entry.id}>
+                <span><strong>{entry.user_id.slice(0, 8)}</strong><small>{new Date(entry.requested_at).toLocaleTimeString()}</small></span>
+                <button onClick={() => void moderateWaitingEntry(entry.id, 'admitted')}>Admit</button>
+                <button className="meetwave-remove-participant" onClick={() => void moderateWaitingEntry(entry.id, 'denied')}>Deny</button>
               </div>)}
             </section>}
             <span className="meetwave-kicker">MEETING CHAT</span><h2>Conversation</h2>
