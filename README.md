@@ -34,7 +34,7 @@ The frontend includes Tikora sign-in, dashboard, meeting creation/scheduling, me
 - LiveKit server secrets have not been configured in the MeetWave project. The API fails closed for media rather than using fake credentials. Real audio/video, screen share, recording and reconnect tests are not accepted.
 - The Supabase project is on the Free plan and remains development/staging until production backup/restore, operational and billing decisions are approved.
 - Render API Blueprint planning returned `need_payment_info`; the Edge Function is currently the active API. The Node API service is not deployed.
-- The static site's first deployment is LIVE, but auto-deploy is disabled. Latest branch changes must be deployed after merge.
+- The static site's deployment from main commit `631f33addeecf273e56d9791cd42b03db21abc3f` is LIVE; auto-deploy remains disabled.
 - Email delivery, signed outgoing webhooks, distributed rate limiting, SSO/SCIM, recording Egress lifecycle, transcription/captions/AI, calendar integration and full webinar/admin operations remain incomplete.
 - No two-account browser acceptance, mobile device matrix, load test, penetration test or disaster-recovery rehearsal has passed.
 
