@@ -9,6 +9,7 @@ Applied migration names:
 4. `meetwave_policy_consolidation_0004`
 5. `meetwave_interaction_controls_0005`
 6. `meetwave_hand_raise_policy_cleanup_0006`
+7. `meetwave_transactional_operations_0007`
 
 Source-controlled schema files:
 - `database/migrations/0001_meetwave_core.sql`
