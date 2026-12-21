@@ -13,7 +13,7 @@ const db = createClient(MEETWAVE_URL, MEETWAVE_SERVICE_KEY, {
 });
 
 const headers = {
-  "Access-Control-Allow-Origin": "*",
+  "Access-Control-Allow-Origin": "https://meetwave-web.onrender.com",
   "Access-Control-Allow-Headers": "authorization, apikey, content-type, idempotency-key",
   "Access-Control-Allow-Methods": "POST, OPTIONS",
   "Content-Type": "application/json",
@@ -27,8 +27,8 @@ class ApiError extends Error {
     super(message); this.status = status; this.code = code;
   }
 }
-function response(status: number, body: unknown) {
-  return new Response(JSON.stringify(body), { status, headers });
+function response(status: number, body: unknown, origin?: string | null) {
+  return new Response(JSON.stringify(body), { status, headers: { ...headers, "Access-Control-Allow-Origin": origin || "https://meetwave-web.onrender.com", "Vary": "Origin" } });
 }
 function requireString(value: unknown, name: string, max: number) {
   if (typeof value !== "string" || !value.trim() || value.trim().length > max) {
@@ -123,9 +123,10 @@ async function createMeeting(input: Record<string, unknown>, subject: string, id
 async function joinMeeting(meetingId: string, subject: string) {
   const meeting = await getMeeting(meetingId);
   if (meeting.status === "ended" || meeting.status === "cancelled") throw new ApiError(409, "MEETING_CLOSED", "Meeting is no longer joinable");
-  let role = await meetingRole(meetingId, subject);
-  if (!role && meeting.visibility !== "public") throw new ApiError(403, "INVITATION_REQUIRED", "An invitation or host admission is required");
-  if (!role && meeting.visibility === "public") role = "participant";
+  const existingRole = await meetingRole(meetingId, subject);
+  let role = existingRole;
+  if (!role && meeting.visibility === "private") throw new ApiError(403, "INVITATION_REQUIRED", "An invitation or host admission is required");
+  if (!role) role = "participant";
   const { data: settings } = await db.from("mw_meeting_settings").select("*").eq("meeting_id", meetingId).maybeSingle();
   if (settings?.meeting_locked && role !== "host" && role !== "co_host") throw new ApiError(423, "MEETING_LOCKED", "The host has locked this meeting");
   if (settings?.waiting_room_enabled && role !== "host" && role !== "co_host") {
@@ -134,12 +135,12 @@ async function joinMeeting(meetingId: string, subject: string) {
     await audit(meetingId, subject, "participant.waiting");
     return { waiting: true, meetingId };
   }
-  if (!role) {
+  const { count } = await db.from("mw_participants").select("*", { count: "exact", head: true }).eq("meeting_id", meetingId).eq("status", "joined");
+  if ((count ?? 0) >= meeting.max_participants && role !== "host" && role !== "co_host") throw new ApiError(409, "MEETING_FULL", "Meeting participant limit has been reached");
+  if (!existingRole) {
     const access = await db.from("mw_meeting_access").insert({ meeting_id: meetingId, user_subject: subject, role: "participant" });
     if (access.error) throw new ApiError(500, "DATABASE_ERROR", "Unable to register participant access");
   }
-  const { count } = await db.from("mw_participants").select("*", { count: "exact", head: true }).eq("meeting_id", meetingId).eq("status", "joined");
-  if ((count ?? 0) >= meeting.max_participants && role !== "host" && role !== "co_host") throw new ApiError(409, "MEETING_FULL", "Meeting participant limit has been reached");
   const participant = await db.from("mw_participants").upsert({
     meeting_id: meetingId, user_subject: subject, role: role ?? "participant", status: "joined", joined_at: new Date().toISOString(),
   }, { onConflict: "meeting_id,user_subject" });
@@ -175,7 +176,7 @@ async function dispatch(action: string, input: Record<string, unknown>, subject:
     case "get_meeting": {
       const meeting = await getMeeting(meetingId);
       const role = await meetingRole(meetingId, subject);
-      if (!role && meeting.visibility !== "public") throw new ApiError(403, "ACCESS_DENIED", "You do not have access to this meeting");
+      if (!role && meeting.visibility === "private") throw new ApiError(403, "ACCESS_DENIED", "You do not have access to this meeting");
       return { meeting, role };
     }
     case "get_meeting_by_code": {
@@ -183,7 +184,7 @@ async function dispatch(action: string, input: Record<string, unknown>, subject:
       const { data: meeting, error } = await db.from("mw_meetings").select("*").eq("meeting_code", code).maybeSingle();
       if (error || !meeting) throw new ApiError(404, "MEETING_NOT_FOUND", "Meeting code was not found");
       const role = await meetingRole(meeting.id, subject);
-      if (!role && meeting.visibility !== "public") throw new ApiError(403, "ACCESS_DENIED", "This meeting is private; an invitation is required");
+      if (!role && meeting.visibility === "private") throw new ApiError(403, "ACCESS_DENIED", "This meeting is private; an invitation is required");
       return { meeting, role };
     }
     case "list_participants": {
@@ -333,8 +334,11 @@ async function dispatch(action: string, input: Record<string, unknown>, subject:
 }
 
 Deno.serve(async (req: Request) => {
-  if (req.method === "OPTIONS") return new Response(null, { status: 204, headers });
-  if (req.method !== "POST") return response(405, { error: { code: "METHOD_NOT_ALLOWED", message: "Use POST" } });
+  const origin = req.headers.get("origin");
+  const allowedOrigins = new Set(["https://meetwave-web.onrender.com", "http://localhost:5173", "http://localhost:3000"]);
+  if (origin && !allowedOrigins.has(origin)) return response(403, { error: { code: "ORIGIN_DENIED", message: "Origin is not allowed" } }, "https://meetwave-web.onrender.com");
+  if (req.method === "OPTIONS") return new Response(null, { status: 204, headers: { ...headers, "Access-Control-Allow-Origin": origin || "https://meetwave-web.onrender.com", "Vary": "Origin" } });
+  if (req.method !== "POST") return response(405, { error: { code: "METHOD_NOT_ALLOWED", message: "Use POST" } }, origin);
   try {
     const { subject } = await authenticate(req);
     const input = await req.json();
@@ -342,10 +346,10 @@ Deno.serve(async (req: Request) => {
     const action = requireString(input.action, "action", 80);
     const requestId = crypto.randomUUID();
     const result = await dispatch(action, input, subject, req.headers.get("idempotency-key"));
-    return response(200, { ...result, requestId });
+    return response(200, { ...result, requestId }, origin);
   } catch (error) {
     const e = error instanceof ApiError ? error : new ApiError(500, "INTERNAL_ERROR", "MeetWave could not complete the request");
     if (e.status >= 500) console.error("meetwave_api_error", e.code);
-    return response(e.status, { error: { code: e.code, message: e.message }, requestId: crypto.randomUUID() });
+    return response(e.status, { error: { code: e.code, message: e.message }, requestId: crypto.randomUUID() }, origin);
   }
 });
