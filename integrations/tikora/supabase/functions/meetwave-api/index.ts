@@ -1,10 +1,14 @@
 import { createClient } from 'npm:@supabase/supabase-js@2.120.1'
 import { AccessToken, RoomServiceClient } from 'npm:livekit-server-sdk@2.21.0'
 
+const allowedOrigin = (Deno.env.get('MEETWAVE_ALLOWED_ORIGIN') ?? '').trim()
 const corsHeaders = {
-  'Access-Control-Allow-Origin': '*',
+  // Fail closed until the exact Tikora/MeetWave browser origin is configured.
+  'Access-Control-Allow-Origin': allowedOrigin || 'null',
   'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
   'Access-Control-Allow-Methods': 'POST, OPTIONS',
+  'Access-Control-Max-Age': '600',
+  'Vary': 'Origin',
 }
 
 function json(body: Record<string, unknown>, status = 200) {
@@ -48,6 +52,10 @@ function errorMessage(error: unknown): string {
 Deno.serve(async (request: Request) => {
   if (request.method === 'OPTIONS') return new Response('ok', { headers: corsHeaders })
   if (request.method !== 'POST') return json({ error: 'Method not allowed' }, 405)
+  const requestOrigin = request.headers.get('Origin')
+  if (requestOrigin && (!allowedOrigin || requestOrigin !== allowedOrigin)) {
+    return json({ error: 'MeetWave origin is not allowed. Configure the exact browser origin.' }, 403)
+  }
 
   const authorization = request.headers.get('Authorization') ?? ''
   if (!authorization.startsWith('Bearer ')) return json({ error: 'Authorization required' }, 401)
