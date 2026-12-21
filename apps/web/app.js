@@ -6,7 +6,7 @@ const MEETWAVE_URL = "https://phdnmwkyycstykjxocsr.supabase.co";
 const MEETWAVE_KEY = "sb_publishable_Arix6Seg3zyPE5cn6Hb0lA_lbh_6sLd";
 const API_URL = MEETWAVE_URL + "/functions/v1/meetwave-api";
 const auth = createClient(TIKORA_URL, TIKORA_KEY, { auth: { persistSession: true, autoRefreshToken: true } });
-let session = null, currentMeeting = null, room = null, micEnabled = true, cameraEnabled = true, refreshTimer = null;
+let session = null, currentMeeting = null, currentRole = null, room = null, micEnabled = true, cameraEnabled = true, handRaised = false, refreshTimer = null;
 const $ = id => document.getElementById(id);
 const show = (id, yes=true) => $(id).classList.toggle("hidden", !yes);
 const toast = message => { $("toast").textContent = message; show("toast"); clearTimeout(toast.timer); toast.timer=setTimeout(()=>show("toast",false),3500); };
@@ -52,7 +52,7 @@ async function createMeeting(title,visibility,max,schedule=null) {
 }
 async function openMeeting(id) {
   try {
-    const r=await api("get_meeting",{meetingId:id}); currentMeeting=r.meeting;
+    const r=await api("get_meeting",{meetingId:id}); currentMeeting=r.meeting; currentRole=r.role;
     $("roomTitle").textContent=currentMeeting.title; $("roomCode").textContent=currentMeeting.meeting_code;
     $("localDisplayName").textContent=$("profileName").textContent; $("localAvatar").textContent=$("profileAvatar").textContent;
     switchView("room"); show("mediaNotice",false);
@@ -80,12 +80,14 @@ async function connectLiveKit(joined) {
 async function refreshRoom() {
   if(!currentMeeting)return;
   try{
-    const [people,messages,polls,questions]=await Promise.all([
+    const [people,messages,polls,questions,hands,waiting]=await Promise.all([
       api("list_participants",{meetingId:currentMeeting.id}),api("list_messages",{meetingId:currentMeeting.id}),
-      api("list_polls",{meetingId:currentMeeting.id}),api("list_questions",{meetingId:currentMeeting.id})
+      api("list_polls",{meetingId:currentMeeting.id}),api("list_questions",{meetingId:currentMeeting.id}),
+      api("list_hands",{meetingId:currentMeeting.id}).catch(()=>({hands:[]})),
+      (currentRole==="host"||currentRole==="co_host")?api("list_waiting_room",{meetingId:currentMeeting.id}).catch(()=>({waiting:[]})):Promise.resolve({waiting:[]})
     ]);
     $("peopleCount").textContent=people.participants.length;
-    $("peopleList").innerHTML=people.participants.map(p=>`<div class="person-row"><b>${escapeHtml(p.user_subject===session.user.id?"You":p.user_subject.slice(0,12))}</b><span>${escapeHtml(p.role)} · ${escapeHtml(p.status)}</span></div>`).join("");
+    $("peopleList").innerHTML=people.participants.map(p=>{const self=p.user_subject===session.user.id;const raised=(hands.hands||[]).some(x=>x.user_subject===p.user_subject);const controls=(currentRole==="host"||currentRole==="co_host")&&!self&&p.status!=="removed"?`<button class="text-btn" data-promote="${p.user_subject}">Co-host</button><button class="text-btn" data-remove="${p.user_subject}">Remove</button>`:"";return `<div class="person-row"><div><b>${raised?"✋ ":""}${escapeHtml(self?"You":p.user_subject.slice(0,12))}</b><small>${escapeHtml(p.role)} · ${escapeHtml(p.status)}</small></div><span>${controls}</span></div>`;}).join("") + (waiting.waiting||[]).map(p=>`<div class="person-row waiting-row"><div><b>${escapeHtml(p.user_subject.slice(0,12))}</b><small>Waiting for admission</small></div><span><button class="text-btn" data-admit="${p.user_subject}">Admit</button><button class="text-btn" data-deny="${p.user_subject}">Deny</button></span></div>`).join("");
     $("messages").innerHTML=messages.messages.length?messages.messages.map(m=>`<div class="chat-message"><b>${escapeHtml(m.sender_subject===session.user.id?"You":m.sender_subject.slice(0,12))}</b>${escapeHtml(m.message)}</div>`).join(""):"<p class='empty'>No messages yet.</p>";
     $("messages").scrollTop=$("messages").scrollHeight;
     $("pollList").innerHTML=polls.polls.map(p=>`<div class="poll-card"><b>${escapeHtml(p.question)}</b>${p.options.map((o,i)=>`<button class="poll-option" data-vote="${p.id}" data-option="${i}">${escapeHtml(o)}</button>`).join("")}<small>${escapeHtml(p.status)}</small></div>`).join("")||"<p class='empty'>No polls yet.</p>";
@@ -112,16 +114,21 @@ document.addEventListener("click",async e=>{
  const copy=e.target.closest("[data-copy]");if(copy){try{await navigator.clipboard.writeText(location.origin+location.pathname+"?meeting="+copy.dataset.copy);toast("Meeting link copied.");}catch{toast("Copy unavailable.");}}
  const vote=e.target.closest("[data-vote]");if(vote){try{await api("vote_poll",{meetingId:currentMeeting.id,pollId:vote.dataset.vote,option:Number(vote.dataset.option)});toast("Vote recorded.");}catch(err){toast(err.message);}}
  const up=e.target.closest("[data-upvote]");if(up){try{await api("vote_question",{meetingId:currentMeeting.id,questionId:up.dataset.upvote});await refreshRoom();}catch(err){toast(err.message);}}
+ const promote=e.target.closest("[data-promote]");if(promote){try{await api("promote_cohost",{meetingId:currentMeeting.id,userSubject:promote.dataset.promote});toast("Co-host role assigned.");await refreshRoom();}catch(err){toast(err.message);}}
+ const remove=e.target.closest("[data-remove]");if(remove){if(!confirm("Remove this participant from the meeting?"))return;try{await api("remove_participant",{meetingId:currentMeeting.id,userSubject:remove.dataset.remove});toast("Participant removed.");await refreshRoom();}catch(err){toast(err.message);}}
+ const admit=e.target.closest("[data-admit]");if(admit){try{await api("admit_participant",{meetingId:currentMeeting.id,userSubject:admit.dataset.admit});await refreshRoom();}catch(err){toast(err.message);}}
+ const deny=e.target.closest("[data-deny]");if(deny){try{await api("deny_participant",{meetingId:currentMeeting.id,userSubject:deny.dataset.deny});await refreshRoom();}catch(err){toast(err.message);}}
 });
 document.querySelectorAll("[data-tab]").forEach(b=>b.addEventListener("click",()=>{document.querySelectorAll(".tab").forEach(x=>x.classList.toggle("active",x===b));for(const t of ["chat","people","polls","qa"])show(t+"Tab",b.dataset.tab===t);}));
-$("copyInvite").addEventListener("click",async()=>{try{await navigator.clipboard.writeText(location.origin+location.pathname+"?meeting="+currentMeeting.id);toast("Invite link copied.");}catch{toast("Meeting code: "+currentMeeting.meeting_code);}});
+$("copyInvite").addEventListener("click",async()=>{const email=prompt("Enter the invitee email address");if(!email)return;try{const r=await api("create_invitation",{meetingId:currentMeeting.id,email});const link=location.origin+location.pathname+"?invite="+encodeURIComponent(r.inviteToken);await navigator.clipboard.writeText(link);toast("Secure invitation link copied. It is intended for "+email+".");}catch(e){toast(e.message);}});
 $("endMeeting").addEventListener("click",async()=>{if(!confirm("End this meeting for everyone?"))return;try{await api("end_meeting",{meetingId:currentMeeting.id});if(room){room.disconnect();room=null;}currentMeeting=null;switchView("meetings");await loadMeetings();}catch(e){toast(e.message);}});
 $("leaveBtn").addEventListener("click",()=>{if(room){room.disconnect();room=null;}currentMeeting=null;if(refreshTimer)clearInterval(refreshTimer);switchView("meetings");});
 $("micBtn").addEventListener("click",async()=>{micEnabled=!micEnabled;if(room)await room.localParticipant.setMicrophoneEnabled(micEnabled);$("micBtn").classList.toggle("off",!micEnabled);$("micBtn").querySelector("small").textContent=micEnabled?"Mute":"Unmute";});
 $("camBtn").addEventListener("click",async()=>{cameraEnabled=!cameraEnabled;if(room)await room.localParticipant.setCameraEnabled(cameraEnabled);$("camBtn").classList.toggle("off",!cameraEnabled);$("camBtn").querySelector("small").textContent=cameraEnabled?"Stop video":"Start video";});
 $("shareBtn").addEventListener("click",async()=>{if(!room)return toast("Media is not connected.");try{await room.localParticipant.setScreenShareEnabled(true);}catch(e){toast(e.message);}});
-$("handBtn").addEventListener("click",()=>toast("Hand raise controls will be enabled with the next realtime signaling phase."));
+$("handBtn").addEventListener("click",async()=>{if(!currentMeeting)return;try{handRaised=!handRaised;await api("raise_hand",{meetingId:currentMeeting.id,raised:handRaised});$("handBtn").querySelector("small").textContent=handRaised?"Lower hand":"Raise hand";await refreshRoom();}catch(e){toast(e.message);}});
+$("reactBtn").addEventListener("click",async()=>{if(!currentMeeting)return;const reaction=prompt("Choose a reaction: 👍 👏 ❤️ 😂 😮 🎉 👎","👏");if(!reaction)return;try{await api("send_reaction",{meetingId:currentMeeting.id,reaction});toast("Reaction sent.");}catch(e){toast(e.message);}});
 $("newPoll").addEventListener("click",async()=>{if(!currentMeeting)return;const question=prompt("Poll question");if(!question)return;const opts=prompt("Enter options separated by commas");if(!opts)return;try{await api("create_poll",{meetingId:currentMeeting.id,question,options:opts.split(",").map(x=>x.trim()),publish:true});await refreshRoom();}catch(e){toast(e.message);}});
 window.addEventListener("popstate",()=>{const id=new URLSearchParams(location.search).get("meeting");if(id)openMeeting(id);});
 await boot();
-const queryMeeting=new URLSearchParams(location.search).get("meeting");if(queryMeeting&&session)await openMeeting(queryMeeting);
+const query=new URLSearchParams(location.search);const inviteToken=query.get("invite");const queryMeeting=query.get("meeting");if(inviteToken&&session){try{const accepted=await api("accept_invitation",{inviteToken});history.replaceState({}, "", location.pathname+"?meeting="+accepted.meetingId);await openMeeting(accepted.meetingId);}catch(e){toast(e.message);}}else if(queryMeeting&&session)await openMeeting(queryMeeting);
