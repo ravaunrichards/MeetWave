@@ -1,0 +1,34 @@
+services:
+  - type: web
+    name: meetwave-api
+    runtime: node
+    plan: starter
+    region: ohio
+    rootDir: apps/api
+    buildCommand: npm install --no-audit --no-fund
+    startCommand: npm start
+    healthCheckPath: /healthz
+    autoDeploy: false
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: DATABASE_URL
+        sync: false
+      - key: TIKORA_JWKS_URL
+        sync: false
+      - key: TIKORA_ISSUER
+        sync: false
+      - key: TIKORA_AUDIENCE
+        sync: false
+      - key: MEETWAVE_ALLOWED_ORIGINS
+        sync: false
+      - key: LIVEKIT_URL
+        sync: false
+      - key: LIVEKIT_API_KEY
+        sync: false
+      - key: LIVEKIT_API_SECRET
+        sync: false
+      - key: DATABASE_SSL
+        value: verify-full
+      - key: DATABASE_SSL_REJECT_UNAUTHORIZED
+        value: "true"
