@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs'
 const read = (path) => readFileSync(new URL(path, import.meta.url), 'utf8')
 const migration = read('../supabase/migrations/20261221140000_meetwave_core.sql')
 const interactionMigration = read('../supabase/migrations/20261221190000_meetwave_interaction_controls.sql')
+const waitingMigration = read('../supabase/migrations/20261221200000_meetwave_waiting_room.sql')
 const api = read('../supabase/functions/meetwave-api/index.ts')
 const ui = read('../web/MeetWave.tsx')
 const adapter = read('../web/lib/supabase.ts')
@@ -48,6 +49,12 @@ const checks = [
   ['Reactions validate allowed values and enforce rate limiting', api.includes("action === 'send_reaction'") && api.includes('allowedReactions') && api.includes('Please wait before sending another reaction.')],
   ['MeetWave UI displays and updates Q&A, hand raises and realtime reactions', ui.includes('askQuestion') && ui.includes('voteQuestion') && ui.includes('toggleHandRaise') && ui.includes('sendReaction') && ui.includes('meetwave_reactions')],
   ['Enterprise feature matrix distinguishes partial features from production-ready capabilities', featureMatrix.includes('Partial or not yet implemented') && featureMatrix.includes('Hard production gates') && featureMatrix.includes('CI success means')],
+  ['Waiting room queue has one row per user and meeting with constrained status', waitingMigration.includes('unique (meeting_id, user_id)') && waitingMigration.includes("'waiting', 'admitted', 'denied'")],
+  ['Waiting room table is RLS-protected and service-role writable', waitingMigration.includes('enable row level security') && waitingMigration.includes('grant all on table public.meetwave_waiting_room to service_role') && waitingMigration.includes('grant select on public.meetwave_waiting_room to authenticated')],
+  ['Waiting room visibility is limited to hosts and co-hosts', waitingMigration.includes('Meeting hosts and co-hosts can read waiting room')],
+  ['Meeting join flow queues participants before issuing media tokens', api.includes('settings?.waiting_room_enabled === true') && api.includes('return json({ waiting: true') && api.includes('queueEntry?.status === \'denied\'')],
+  ['Waiting room setting and admission endpoints are host/co-host gated', ['set_waiting_room','get_waiting_room','list_waiting_room','moderate_waiting_room'].every((action) => api.includes("action === '" + action + "'")) && api.includes('Only the host or co-host can admit participants.')],
+  ['MeetWave UI provides waiting state, admission controls and Realtime queue refresh', ui.includes('Waiting for the host') && ui.includes('moderateWaitingEntry') && ui.includes('meetwave_waiting_room')],
   ['Q&A questions and votes have constrained schema and uniqueness', interactionMigration.includes('meetwave_questions') && interactionMigration.includes('meetwave_question_votes') && interactionMigration.includes('primary key (question_id, user_id)')],
   ['Hand raising is unique per participant and meeting', interactionMigration.includes('meetwave_hand_raises') && interactionMigration.includes('primary key (meeting_id, user_id)')],
   ['Reactions use a fixed allowed vocabulary and lookup index', interactionMigration.includes("'thumbs_up', 'clap', 'heart', 'laugh', 'wow', 'celebrate'") && interactionMigration.includes('meetwave_reactions_meeting_created_idx')],
