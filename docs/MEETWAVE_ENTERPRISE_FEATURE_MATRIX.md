@@ -14,7 +14,7 @@ This matrix distinguishes implemented source, CI-verified behavior, partial foun
 | Host roles | Host/co-host assignment, participant removal, audit entries | API source and contract checks |
 | Preferences | Start muted/camera off, echo cancellation, noise suppression, screen-share setting | API source and contract checks |
 | Polls | Create, vote, close, list and Realtime refresh | CI source checks; hosted database not deployed |
-| Whiteboards | Meeting-scoped document creation, update and storage | Persistence foundation only; no complete drawing canvas |
+| Whiteboards | Meeting-scoped freehand drawing canvas, colour/pen-size controls, undo/clear, persisted strokes and Realtime refresh | Basic drawing is implemented and CI-verified; advanced shapes, text, cursors and export remain partial |
 | Breakout rooms | Create, list, assign and close room records | Assignment persistence only; no SFU participant migration |
 | Webinars | Registration creation, capacity-limited registration and attendance listing | Database RPC/API source; no separate webinar broadcast or audience stream |
 | Q&A | Submit, list, vote, moderate and Realtime refresh | Source in PR; hosted migration/function not deployed |
@@ -27,7 +27,7 @@ This matrix distinguishes implemented source, CI-verified behavior, partial foun
 
 - Host/co-host moderation: mute all, request unmute, disable participant camera, remove/restrict, lock meeting, prevent re-entry, moderator handoff.
 - True breakout room media routing, countdown, broadcast message and return-to-main-room controls.
-- Whiteboard drawing tools, shapes, text, laser pointer, multi-user cursors and export.
+- Advanced whiteboard tools: shapes, text, laser pointer, multi-user cursors and export.
 - Recording/Egress start-stop lifecycle, consent prompts, private object storage, signed playback, downloads and retention/deletion automation.
 - Captions, live transcription, translation, searchable transcript, AI summaries and action items.
 - File upload, malware scanning, storage policy, sharing permissions and expiry.
