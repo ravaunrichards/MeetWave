@@ -136,3 +136,13 @@ The infrastructure and implementation state below supersedes earlier statements 
 | 20 — Merge/deploy/production verification | PRs #5 and #6 merged; next feature PR and latest web deploy pending; production release not accepted |
 
 A green Edge Function deployment, database migration or static-site deploy is not evidence of full Zoom parity or production acceptance. Do not mark phases 08–20 complete until their specific acceptance tests pass.
+
+
+### Additional execution update — transactional safeguards and Tikora bridge
+
+- Added transactional SQL functions for idempotent meeting creation, capacity-checked admission under a row lock, and de-duplicated Q&A voting. These are deployed in MeetWave migration 0007 and callable only by the MeetWave server role.
+- Deployed MeetWave Edge Function version 6 with those RPC operations.
+- Added secure in-memory postMessage session federation in the standalone web client.
+- Opened Tikora integration PR #333 to embed the standalone MeetWave workspace and pass only short-lived Tikora access tokens after exact origin and iframe-source checks.
+- MeetWave CI had passed API tests, frontend smoke/syntax checks and Edge Function type-check at commit `5f4a5cdbd51aa30c3906a371dee2c1d954c67ba2`; newer database/API changes and docs require their own final checks before merge.
+- Tikora PR #333 is open; its frontend build, responsive browser smoke and Android build checks are pending.
