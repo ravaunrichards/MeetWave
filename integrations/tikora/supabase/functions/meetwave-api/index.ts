@@ -693,5 +693,136 @@ Deno.serve(async (request: Request) => {
     return json({ attendance: data ?? [] })
   }
 
+  if (action === 'ask_question') {
+    const meetingId = typeof body.meetingId === 'string' ? body.meetingId : ''
+    const question = typeof body.question === 'string' ? body.question.trim() : ''
+    if (!/^[0-9a-f-]{36}$/i.test(meetingId) || question.length < 1 || question.length > 1500) {
+      return json({ error: 'Provide a valid meeting and a question of 1–1,500 characters.' }, 400)
+    }
+    const { data: member } = await admin.from('meetwave_participants').select('id')
+      .eq('meeting_id', meetingId).eq('user_id', userId).eq('status', 'joined').maybeSingle()
+    if (!member) return json({ error: 'Join the meeting before submitting a question.' }, 403)
+    const { data, error } = await admin.from('meetwave_questions').insert({
+      meeting_id: meetingId, user_id: userId, body: question, status: 'submitted',
+    }).select('id,meeting_id,user_id,body,status,is_anonymous,created_at').single()
+    if (error) return json({ error: 'Could not submit your question.' }, 500)
+    return json({ question: data })
+  }
+
+  if (action === 'list_questions') {
+    const meetingId = typeof body.meetingId === 'string' ? body.meetingId : ''
+    if (!/^[0-9a-f-]{36}$/i.test(meetingId)) return json({ error: 'Valid meeting ID required.' }, 400)
+    const { data: member } = await admin.from('meetwave_participants').select('id')
+      .eq('meeting_id', meetingId).eq('user_id', userId).in('status', ['joined', 'left']).maybeSingle()
+    if (!member) return json({ error: 'Meeting membership is required to view Q&A.' }, 403)
+    const { data, error } = await admin.from('meetwave_questions')
+      .select('id,meeting_id,user_id,body,status,is_anonymous,created_at')
+      .eq('meeting_id', meetingId).neq('status', 'dismissed')
+      .order('created_at', { ascending: true }).limit(200)
+    if (error) return json({ error: 'Could not load meeting questions.' }, 500)
+    const ids = (data ?? []).map((item) => item.id)
+    const voteCounts: Record<string, number> = {}
+    if (ids.length) {
+      const votes = await admin.from('meetwave_question_votes').select('question_id').in('question_id', ids)
+      if (votes.error) return json({ error: 'Could not load question votes.' }, 500)
+      for (const vote of votes.data ?? []) voteCounts[vote.question_id] = (voteCounts[vote.question_id] ?? 0) + 1
+    }
+    return json({ questions: (data ?? []).map((item) => ({ ...item, vote_count: voteCounts[item.id] ?? 0 })) })
+  }
+
+  if (action === 'vote_question') {
+    const questionId = typeof body.questionId === 'string' ? body.questionId : ''
+    if (!/^[0-9a-f-]{36}$/i.test(questionId)) return json({ error: 'Valid question ID required.' }, 400)
+    const { data: question } = await admin.from('meetwave_questions').select('id,meeting_id,status').eq('id', questionId).maybeSingle()
+    if (!question || question.status === 'dismissed') return json({ error: 'Question is unavailable.' }, 404)
+    const { data: member } = await admin.from('meetwave_participants').select('id')
+      .eq('meeting_id', question.meeting_id).eq('user_id', userId).eq('status', 'joined').maybeSingle()
+    if (!member) return json({ error: 'Join the meeting before voting.' }, 403)
+    const { error } = await admin.from('meetwave_question_votes').upsert({
+      question_id: questionId, user_id: userId,
+    }, { onConflict: 'question_id,user_id', ignoreDuplicates: true })
+    if (error) return json({ error: 'Could not record your vote.' }, 500)
+    return json({ success: true })
+  }
+
+  if (action === 'moderate_question') {
+    const questionId = typeof body.questionId === 'string' ? body.questionId : ''
+    const status = ['approved', 'answered', 'dismissed'].includes(String(body.status)) ? String(body.status) : ''
+    if (!/^[0-9a-f-]{36}$/i.test(questionId) || !status) return json({ error: 'Valid question and moderation status required.' }, 400)
+    const { data: question } = await admin.from('meetwave_questions').select('id,meeting_id').eq('id', questionId).maybeSingle()
+    if (!question) return json({ error: 'Question not found.' }, 404)
+    const { data: meeting } = await admin.from('meetwave_meetings').select('host_id').eq('id', question.meeting_id).maybeSingle()
+    const { data: actor } = await admin.from('meetwave_participants').select('role,status')
+      .eq('meeting_id', question.meeting_id).eq('user_id', userId).eq('status', 'joined').maybeSingle()
+    if (!meeting || (meeting.host_id !== userId && !['co_host', 'presenter'].includes(actor?.role ?? ''))) {
+      return json({ error: 'Only the host, co-host or presenter can moderate Q&A.' }, 403)
+    }
+    const { error } = await admin.from('meetwave_questions').update({
+      status, updated_at: new Date().toISOString(),
+    }).eq('id', questionId)
+    if (error) return json({ error: 'Could not update question status.' }, 500)
+    await admin.from('meetwave_audit_logs').insert({
+      meeting_id: question.meeting_id, actor_id: userId, action: 'question.moderated',
+      metadata: { question_id: questionId, status },
+    })
+    return json({ success: true, status })
+  }
+
+  if (action === 'toggle_hand_raise') {
+    const meetingId = typeof body.meetingId === 'string' ? body.meetingId : ''
+    const raised = body.raised === true
+    if (!/^[0-9a-f-]{36}$/i.test(meetingId) || typeof body.raised !== 'boolean') {
+      return json({ error: 'Meeting ID and hand-raise state are required.' }, 400)
+    }
+    const { data: member } = await admin.from('meetwave_participants').select('id')
+      .eq('meeting_id', meetingId).eq('user_id', userId).eq('status', 'joined').maybeSingle()
+    if (!member) return json({ error: 'Join the meeting before raising your hand.' }, 403)
+    const { error } = await admin.from('meetwave_hand_raises').upsert({
+      meeting_id: meetingId, user_id: userId, is_raised: raised,
+      raised_at: raised ? new Date().toISOString() : undefined,
+      updated_at: new Date().toISOString(),
+    }, { onConflict: 'meeting_id,user_id' })
+    if (error) return json({ error: 'Could not update hand-raise status.' }, 500)
+    return json({ success: true, raised })
+  }
+
+  if (action === 'list_hand_raises') {
+    const meetingId = typeof body.meetingId === 'string' ? body.meetingId : ''
+    if (!/^[0-9a-f-]{36}$/i.test(meetingId)) return json({ error: 'Valid meeting ID required.' }, 400)
+    const { data: meeting } = await admin.from('meetwave_meetings').select('host_id').eq('id', meetingId).maybeSingle()
+    const { data: actor } = await admin.from('meetwave_participants').select('role,status')
+      .eq('meeting_id', meetingId).eq('user_id', userId).eq('status', 'joined').maybeSingle()
+    if (!meeting || (meeting.host_id !== userId && actor?.role !== 'co_host')) {
+      return json({ error: 'Only the host or co-host can view the hand-raise queue.' }, 403)
+    }
+    const { data, error } = await admin.from('meetwave_hand_raises')
+      .select('user_id,raised_at').eq('meeting_id', meetingId).eq('is_raised', true)
+      .order('raised_at', { ascending: true }).limit(500)
+    if (error) return json({ error: 'Could not load hand raises.' }, 500)
+    return json({ handRaises: data ?? [] })
+  }
+
+  if (action === 'send_reaction') {
+    const meetingId = typeof body.meetingId === 'string' ? body.meetingId : ''
+    const reaction = typeof body.reaction === 'string' ? body.reaction : ''
+    const allowedReactions = ['thumbs_up', 'clap', 'heart', 'laugh', 'wow', 'celebrate']
+    if (!/^[0-9a-f-]{36}$/i.test(meetingId) || !allowedReactions.includes(reaction)) {
+      return json({ error: 'Choose a valid meeting and reaction.' }, 400)
+    }
+    const { data: member } = await admin.from('meetwave_participants').select('id')
+      .eq('meeting_id', meetingId).eq('user_id', userId).eq('status', 'joined').maybeSingle()
+    if (!member) return json({ error: 'Join the meeting before sending reactions.' }, 403)
+    const since = new Date(Date.now() - 5000).toISOString()
+    const recent = await admin.from('meetwave_reactions').select('id', { count: 'exact', head: true })
+      .eq('meeting_id', meetingId).eq('user_id', userId).gte('created_at', since)
+    if (recent.error) return json({ error: 'Could not verify reaction rate limit.' }, 500)
+    if ((recent.count ?? 0) >= 5) return json({ error: 'Please wait before sending another reaction.' }, 429)
+    const { data, error } = await admin.from('meetwave_reactions').insert({
+      meeting_id: meetingId, user_id: userId, reaction,
+    }).select('id,reaction,created_at,user_id').single()
+    if (error) return json({ error: 'Could not send reaction.' }, 500)
+    return json({ reaction: data })
+  }
+
   return json({ error: 'Unsupported MeetWave action.' }, 400)
 })
