@@ -33,7 +33,8 @@ async function signIn(e) {
   if(error){$("authError").textContent=error.message;return;}
   await boot();
 }
-async function boot() { const {data}=await auth.auth.getSession(); session=data.session; setAuthView(!!session); if(session){await loadProfile(); await loadMeetings();} }
+async function processDeepLink(){const query=new URLSearchParams(location.search);const inviteToken=query.get("invite");const queryMeeting=query.get("meeting");if(inviteToken){try{const accepted=await api("accept_invitation",{inviteToken});history.replaceState({}, "", location.pathname+"?meeting="+accepted.meetingId);await openMeeting(accepted.meetingId);}catch(e){toast(e.message);}}else if(queryMeeting){await openMeeting(queryMeeting);}}
+async function boot() { const {data}=await auth.auth.getSession(); session=data.session; setAuthView(!!session); if(session){await loadProfile(); await loadMeetings(); await processDeepLink();} }
 function switchView(name) {
   for(const v of ["home","meetings","calendar","room"]) show(v+"View",v===name);
   $("pageTitle").textContent=({home:"Overview",meetings:"Meetings",calendar:"Schedule",room:"Meeting room"})[name];
@@ -131,4 +132,3 @@ $("reactBtn").addEventListener("click",async()=>{if(!currentMeeting)return;const
 $("newPoll").addEventListener("click",async()=>{if(!currentMeeting)return;const question=prompt("Poll question");if(!question)return;const opts=prompt("Enter options separated by commas");if(!opts)return;try{await api("create_poll",{meetingId:currentMeeting.id,question,options:opts.split(",").map(x=>x.trim()),publish:true});await refreshRoom();}catch(e){toast(e.message);}});
 window.addEventListener("popstate",()=>{const id=new URLSearchParams(location.search).get("meeting");if(id)openMeeting(id);});
 await boot();
-const query=new URLSearchParams(location.search);const inviteToken=query.get("invite");const queryMeeting=query.get("meeting");if(inviteToken&&session){try{const accepted=await api("accept_invitation",{inviteToken});history.replaceState({}, "", location.pathname+"?meeting="+accepted.meetingId);await openMeeting(accepted.meetingId);}catch(e){toast(e.message);}}else if(queryMeeting&&session)await openMeeting(queryMeeting);
