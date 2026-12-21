@@ -1,10 +1,19 @@
 {
-  "name": "meetwave-video-conferencing",
-  "version": "1.0.0",
+  "name": "meetwave-platform",
+  "version": "0.2.0",
   "private": true,
-  "description": "Independent browser-based video meeting starter",
+  "description": "MeetWave standalone meeting platform and Tikora integration foundation",
   "main": "server.js",
-  "scripts": {"start":"node server.js", "test":"node --test"},
-  "engines": {"node": ">=20"},
-  "dependencies": {"express":"^4.21.2", "ws":"^8.18.0"}
+  "scripts": {
+    "start": "node server.js",
+    "test": "node --test",
+    "test:contracts": "node integrations/tikora/scripts/check-meetwave.mjs"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "dependencies": {
+    "express": "^4.21.2",
+    "ws": "^8.18.0"
+  }
 }
