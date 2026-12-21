@@ -108,6 +108,7 @@ app.post('/api/v1/meetings', async (req, res) => {
       return res.status(400).json({ error: { code: 'IDEMPOTENCY_KEY_REQUIRED', message: 'Provide an Idempotency-Key header' }, requestId: req.id });
     }
     const meeting = await withUser(req.subject, async client => {
+      await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [req.subject + ':' + idempotencyKey]);
       const existing = await client.query(
         'SELECT id, host_subject, title, meeting_code, visibility, status, scheduled_at, max_participants, created_at FROM mw_meetings WHERE host_subject = $1 AND idempotency_key = $2',
         [req.subject, idempotencyKey],
