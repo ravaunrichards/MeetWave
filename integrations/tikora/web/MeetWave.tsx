@@ -167,8 +167,8 @@ export default function MeetWave({ onClose }: { onClose: () => void }) {
 
   const voteQuestion = async (questionId: string) => {
     try {
-      await callMeetWave('vote_question', { questionId })
-      setQuestions((current) => current.map((item) => item.id === questionId ? { ...item, vote_count: item.vote_count + 1 } : item))
+      const result = await callMeetWave<{ vote_count: number }>('vote_question', { questionId })
+      setQuestions((current) => current.map((item) => item.id === questionId ? { ...item, vote_count: result.vote_count } : item))
     } catch (err) { setError(err instanceof Error ? err.message : 'Could not vote for question.') }
   }
 
