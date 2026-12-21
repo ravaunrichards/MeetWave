@@ -1,0 +1,295 @@
+import "jsr:@supabase/functions-js/edge-runtime.d.ts";
+import { createClient } from "npm:@supabase/supabase-js@2";
+
+const MEETWAVE_URL = Deno.env.get("SUPABASE_URL")!;
+const MEETWAVE_SERVICE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
+const TIKORA_URL = "https://wqakxkumflxptmhwktoz.supabase.co";
+const TIKORA_PUBLISHABLE_KEY = "sb_publishable_Arix6Seg3zyPE5cn6Hb0lA_lbh_6sLd";
+const LIVEKIT_URL = Deno.env.get("LIVEKIT_URL") ?? "";
+const LIVEKIT_API_KEY = Deno.env.get("LIVEKIT_API_KEY") ?? "";
+const LIVEKIT_API_SECRET = Deno.env.get("LIVEKIT_API_SECRET") ?? "";
+const db = createClient(MEETWAVE_URL, MEETWAVE_SERVICE_KEY, {
+  auth: { persistSession: false, autoRefreshToken: false },
+});
+
+const headers = {
+  "Access-Control-Allow-Origin": "*",
+  "Access-Control-Allow-Headers": "authorization, apikey, content-type, idempotency-key",
+  "Access-Control-Allow-Methods": "POST, OPTIONS",
+  "Content-Type": "application/json",
+  "Cache-Control": "no-store",
+};
+
+class ApiError extends Error {
+  status: number;
+  code: string;
+  constructor(status: number, code: string, message: string) {
+    super(message); this.status = status; this.code = code;
+  }
+}
+function response(status: number, body: unknown) {
+  return new Response(JSON.stringify(body), { status, headers });
+}
+function requireString(value: unknown, name: string, max: number) {
+  if (typeof value !== "string" || !value.trim() || value.trim().length > max) {
+    throw new ApiError(400, "INVALID_INPUT", name + " is required and must be at most " + max + " characters");
+  }
+  return value.trim();
+}
+function makeCode() {
+  const alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+  const bytes = crypto.getRandomValues(new Uint8Array(8));
+  return Array.from(bytes, b => alphabet[b % alphabet.length]).join("");
+}
+async function authenticate(req: Request) {
+  const token = /^Bearer\s+(.+)$/i.exec(req.headers.get("authorization") ?? "")?.[1];
+  if (!token) throw new ApiError(401, "AUTH_REQUIRED", "A Tikora access token is required");
+  const r = await fetch(TIKORA_URL + "/auth/v1/user", {
+    headers: { apikey: TIKORA_PUBLISHABLE_KEY, Authorization: "Bearer " + token },
+  });
+  if (!r.ok) throw new ApiError(401, "AUTH_INVALID", "Tikora access token is invalid or expired");
+  const user = await r.json();
+  if (typeof user.id !== "string" || !user.id) throw new ApiError(401, "AUTH_INVALID", "Tikora identity could not be verified");
+  return { subject: user.id, email: typeof user.email === "string" ? user.email : null };
+}
+async function dbResult<T>(query: PromiseLike<{ data: T | null; error: { message: string } | null }>): Promise<T> {
+  const { data, error } = await query;
+  if (error) throw new ApiError(500, "DATABASE_ERROR", "MeetWave could not complete the database operation");
+  if (data === null) throw new ApiError(404, "NOT_FOUND", "The requested MeetWave record was not found");
+  return data;
+}
+async function membership(meetingId: string, subject: string) {
+  const { data, error } = await db.from("mw_meeting_access").select("role").eq("meeting_id", meetingId).eq("user_subject", subject).maybeSingle();
+  if (error) throw new ApiError(500, "DATABASE_ERROR", "Unable to verify meeting membership");
+  return data as { role: string } | null;
+}
+async function meetingRole(meetingId: string, subject: string) {
+  const m = await membership(meetingId, subject);
+  return m?.role ?? null;
+}
+async function requireHost(meetingId: string, subject: string) {
+  const role = await meetingRole(meetingId, subject);
+  if (role !== "host" && role !== "co_host") throw new ApiError(403, "HOST_REQUIRED", "Host or co-host permission is required");
+  return role;
+}
+async function audit(meetingId: string, subject: string, eventType: string, details: Record<string, unknown> = {}) {
+  const { error } = await db.from("mw_meeting_audit").insert({ meeting_id: meetingId, actor_subject: subject, event_type: eventType, details });
+  if (error) console.error("audit_write_failed", eventType);
+}
+async function getMeeting(meetingId: string) {
+  const { data, error } = await db.from("mw_meetings").select("*").eq("id", meetingId).maybeSingle();
+  if (error) throw new ApiError(500, "DATABASE_ERROR", "Unable to load meeting");
+  if (!data) throw new ApiError(404, "MEETING_NOT_FOUND", "Meeting not found");
+  return data;
+}
+async function createMeeting(input: Record<string, unknown>, subject: string, idem: string | null) {
+  const title = requireString(input.title, "title", 160);
+  const visibility = input.visibility ?? "private";
+  if (!["private", "unlisted", "public"].includes(String(visibility))) throw new ApiError(400, "INVALID_VISIBILITY", "Invalid meeting visibility");
+  const max = input.maxParticipants ?? 100;
+  if (!Number.isInteger(max) || Number(max) < 2 || Number(max) > 1000) throw new ApiError(400, "INVALID_CAPACITY", "maxParticipants must be between 2 and 1000");
+  if (!idem || idem.length > 128) throw new ApiError(400, "IDEMPOTENCY_KEY_REQUIRED", "Provide an Idempotency-Key header");
+  const existing = await db.from("mw_meetings").select("*").eq("host_subject", subject).eq("idempotency_key", idem).maybeSingle();
+  if (existing.error) throw new ApiError(500, "DATABASE_ERROR", "Unable to check idempotency key");
+  if (existing.data) return existing.data;
+  let scheduledAt: string | null = null;
+  if (input.scheduledAt != null) {
+    const date = new Date(String(input.scheduledAt));
+    if (!Number.isFinite(date.getTime()) || date.getTime() <= Date.now()) throw new ApiError(400, "INVALID_SCHEDULE", "scheduledAt must be a future timestamp");
+    scheduledAt = date.toISOString();
+  }
+  let created: any;
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const insert = await db.from("mw_meetings").insert({
+      host_subject: subject, title, meeting_code: makeCode(), visibility, status: scheduledAt ? "scheduled" : "active",
+      scheduled_at: scheduledAt, max_participants: max, idempotency_key: idem,
+    }).select("*").single();
+    if (!insert.error) { created = insert.data; break; }
+    if (insert.error.code !== "23505") throw new ApiError(500, "DATABASE_ERROR", "Unable to create meeting");
+  }
+  if (!created) throw new ApiError(409, "MEETING_CODE_COLLISION", "Could not allocate a unique meeting code");
+  const rows = await Promise.all([
+    db.from("mw_meeting_access").insert({ meeting_id: created.id, user_subject: subject, role: "host" }),
+    db.from("mw_participants").insert({ meeting_id: created.id, user_subject: subject, role: "host", status: "joined", joined_at: new Date().toISOString() }),
+    db.from("mw_meeting_settings").insert({ meeting_id: created.id }),
+  ]);
+  if (rows.some(x => x.error)) {
+    await db.from("mw_meetings").delete().eq("id", created.id);
+    throw new ApiError(500, "MEETING_SETUP_FAILED", "Meeting setup failed and was rolled back");
+  }
+  await audit(created.id, subject, "meeting.created");
+  return created;
+}
+async function joinMeeting(meetingId: string, subject: string) {
+  const meeting = await getMeeting(meetingId);
+  if (meeting.status === "ended" || meeting.status === "cancelled") throw new ApiError(409, "MEETING_CLOSED", "Meeting is no longer joinable");
+  let role = await meetingRole(meetingId, subject);
+  if (!role && meeting.visibility !== "public") throw new ApiError(403, "INVITATION_REQUIRED", "An invitation or host admission is required");
+  if (!role && meeting.visibility === "public") role = "participant";
+  const { data: settings } = await db.from("mw_meeting_settings").select("*").eq("meeting_id", meetingId).maybeSingle();
+  if (settings?.meeting_locked && role !== "host" && role !== "co_host") throw new ApiError(423, "MEETING_LOCKED", "The host has locked this meeting");
+  if (settings?.waiting_room_enabled && role !== "host" && role !== "co_host") {
+    await db.from("mw_waiting_room").upsert({ meeting_id: meetingId, user_subject: subject, status: "waiting" }, { onConflict: "meeting_id,user_subject" });
+    await db.from("mw_participants").upsert({ meeting_id: meetingId, user_subject: subject, role: "participant", status: "waiting" }, { onConflict: "meeting_id,user_subject" });
+    await audit(meetingId, subject, "participant.waiting");
+    return { waiting: true, meetingId };
+  }
+  if (!LIVEKIT_URL || !LIVEKIT_API_KEY || !LIVEKIT_API_SECRET) throw new ApiError(503, "MEDIA_NOT_CONFIGURED", "LiveKit server credentials are not configured for MeetWave yet");
+  if (!role) {
+    const access = await db.from("mw_meeting_access").insert({ meeting_id: meetingId, user_subject: subject, role: "participant" });
+    if (access.error) throw new ApiError(500, "DATABASE_ERROR", "Unable to register participant access");
+  }
+  const { count } = await db.from("mw_participants").select("*", { count: "exact", head: true }).eq("meeting_id", meetingId).eq("status", "joined");
+  if ((count ?? 0) >= meeting.max_participants && role !== "host" && role !== "co_host") throw new ApiError(409, "MEETING_FULL", "Meeting participant limit has been reached");
+  const participant = await db.from("mw_participants").upsert({
+    meeting_id: meetingId, user_subject: subject, role: role ?? "participant", status: "joined", joined_at: new Date().toISOString(),
+  }, { onConflict: "meeting_id,user_subject" });
+  if (participant.error) throw new ApiError(500, "DATABASE_ERROR", "Unable to join meeting");
+  const { SignJWT } = await import("npm:jose@5");
+  const mediaToken = await new SignJWT({
+    name: subject.slice(0, 12),
+    video: { roomJoin: true, room: meeting.meeting_code, canPublish: true, canSubscribe: true, canPublishData: true },
+  }).setProtectedHeader({ alg: "HS256", typ: "JWT" })
+    .setIssuer(LIVEKIT_API_KEY).setSubject(subject).setIssuedAt().setExpirationTime("15m")
+    .sign(new TextEncoder().encode(LIVEKIT_API_SECRET));
+  await audit(meetingId, subject, "participant.joined");
+  return { waiting: false, meetingId, livekitUrl: LIVEKIT_URL, token: mediaToken };
+}
+
+async function dispatch(action: string, input: Record<string, unknown>, subject: string, idem: string | null) {
+  const meetingId = typeof input.meetingId === "string" ? input.meetingId : "";
+  switch (action) {
+    case "create_meeting": return { meeting: await createMeeting(input, subject, idem) };
+    case "list_meetings": {
+      const own = await db.from("mw_meetings").select("*").eq("host_subject", subject).order("created_at", { ascending: false }).limit(100);
+      const memberships = await db.from("mw_meeting_access").select("meeting_id").eq("user_subject", subject);
+      if (own.error || memberships.error) throw new ApiError(500, "DATABASE_ERROR", "Unable to list meetings");
+      const ids = (memberships.data ?? []).map((x: any) => x.meeting_id).filter((id: string) => !(own.data ?? []).some((m: any) => m.id === id));
+      const extra = ids.length ? await db.from("mw_meetings").select("*").in("id", ids).order("created_at", { ascending: false }).limit(100) : { data: [], error: null };
+      if (extra.error) throw new ApiError(500, "DATABASE_ERROR", "Unable to list meetings");
+      return { meetings: [...(own.data ?? []), ...(extra.data ?? [])].slice(0, 100) };
+    }
+    case "get_meeting": {
+      const meeting = await getMeeting(meetingId);
+      const role = await meetingRole(meetingId, subject);
+      if (!role && meeting.visibility !== "public") throw new ApiError(403, "ACCESS_DENIED", "You do not have access to this meeting");
+      return { meeting, role };
+    }
+    case "join_meeting": return await joinMeeting(meetingId, subject);
+    case "end_meeting": {
+      await requireHost(meetingId, subject);
+      const { data, error } = await db.from("mw_meetings").update({ status: "ended", ended_at: new Date().toISOString() }).eq("id", meetingId).select("*").single();
+      if (error) throw new ApiError(500, "DATABASE_ERROR", "Unable to end meeting");
+      await audit(meetingId, subject, "meeting.ended"); return { meeting: data };
+    }
+    case "update_settings": {
+      await requireHost(meetingId, subject);
+      const allowed = ["waiting_room_enabled","meeting_locked","mute_on_entry","participant_screen_share","participant_chat","participant_rename","recording_policy","captions_enabled"];
+      const patch: Record<string, unknown> = {};
+      for (const key of allowed) if (key in input) patch[key] = input[key];
+      if (Object.keys(patch).length === 0) throw new ApiError(400, "EMPTY_UPDATE", "No supported settings were provided");
+      patch.updated_at = new Date().toISOString();
+      const { data, error } = await db.from("mw_meeting_settings").upsert({ meeting_id: meetingId, ...patch }, { onConflict: "meeting_id" }).select("*").single();
+      if (error) throw new ApiError(400, "INVALID_SETTINGS", "Unable to update meeting settings");
+      await audit(meetingId, subject, "meeting.settings_updated", { keys: Object.keys(patch) }); return { settings: data };
+    }
+    case "admit_participant":
+    case "deny_participant": {
+      await requireHost(meetingId, subject);
+      const target = requireString(input.userSubject, "userSubject", 255);
+      const status = action === "admit_participant" ? "admitted" : "denied";
+      const { error } = await db.from("mw_waiting_room").update({ status, reviewed_by: subject, reviewed_at: new Date().toISOString() }).eq("meeting_id", meetingId).eq("user_subject", target);
+      if (error) throw new ApiError(500, "DATABASE_ERROR", "Unable to update waiting room");
+      if (status === "admitted") {
+        await db.from("mw_meeting_access").upsert({ meeting_id: meetingId, user_subject: target, role: "participant" }, { onConflict: "meeting_id,user_subject" });
+        await db.from("mw_participants").upsert({ meeting_id: meetingId, user_subject: target, role: "participant", status: "invited" }, { onConflict: "meeting_id,user_subject" });
+      }
+      await audit(meetingId, subject, "participant." + status, { target }); return { status };
+    }
+    case "send_message": {
+      const role = await meetingRole(meetingId, subject);
+      if (!role) throw new ApiError(403, "ACCESS_DENIED", "Meeting membership is required");
+      const message = requireString(input.message, "message", 4000);
+      const { data, error } = await db.from("mw_meeting_messages").insert({ meeting_id: meetingId, sender_subject: subject, message }).select("*").single();
+      if (error) throw new ApiError(500, "DATABASE_ERROR", "Unable to send message");
+      return { message: data };
+    }
+    case "list_messages": {
+      if (!await meetingRole(meetingId, subject)) throw new ApiError(403, "ACCESS_DENIED", "Meeting membership is required");
+      const { data, error } = await db.from("mw_meeting_messages").select("id,sender_subject,message,message_type,created_at,edited_at").eq("meeting_id", meetingId).is("deleted_at", null).order("created_at").limit(500);
+      if (error) throw new ApiError(500, "DATABASE_ERROR", "Unable to load messages");
+      return { messages: data };
+    }
+    case "create_poll": {
+      await requireHost(meetingId, subject);
+      const question = requireString(input.question, "question", 1000);
+      if (!Array.isArray(input.options) || input.options.length < 2 || input.options.length > 20 || input.options.some(x => typeof x !== "string" || !x.trim() || x.length > 200)) throw new ApiError(400, "INVALID_OPTIONS", "Polls require 2 to 20 non-empty options");
+      const { data, error } = await db.from("mw_polls").insert({ meeting_id: meetingId, created_by: subject, question, options: input.options, anonymous: !!input.anonymous, multiple_choice: !!input.multipleChoice, status: input.publish ? "open" : "draft" }).select("*").single();
+      if (error) throw new ApiError(500, "DATABASE_ERROR", "Unable to create poll");
+      await audit(meetingId, subject, "poll.created", { pollId: data.id }); return { poll: data };
+    }
+    case "vote_poll": {
+      const pollId = requireString(input.pollId, "pollId", 64);
+      const { data: poll, error: pollError } = await db.from("mw_polls").select("*").eq("id", pollId).eq("meeting_id", meetingId).single();
+      if (pollError || !poll || poll.status !== "open") throw new ApiError(404, "POLL_NOT_OPEN", "Poll is not open");
+      if (!await meetingRole(meetingId, subject)) throw new ApiError(403, "ACCESS_DENIED", "Meeting membership is required");
+      const choices = Array.isArray(input.options) ? input.options : [input.option];
+      if (!choices.length || (!poll.multiple_choice && choices.length !== 1) || choices.some((x: any) => !Number.isInteger(x) || x < 0 || x >= poll.options.length)) throw new ApiError(400, "INVALID_VOTE", "Invalid poll option selection");
+      const { error } = await db.from("mw_poll_votes").upsert({ poll_id: pollId, voter_subject: subject, selected_options: choices }, { onConflict: "poll_id,voter_subject" });
+      if (error) throw new ApiError(500, "DATABASE_ERROR", "Unable to save vote");
+      return { recorded: true };
+    }
+    case "ask_question": {
+      if (!await meetingRole(meetingId, subject)) throw new ApiError(403, "ACCESS_DENIED", "Meeting membership is required");
+      const question = requireString(input.question, "question", 2000);
+      const { data, error } = await db.from("mw_meeting_questions").insert({ meeting_id: meetingId, asker_subject: subject, question, anonymous: !!input.anonymous }).select("*").single();
+      if (error) throw new ApiError(500, "DATABASE_ERROR", "Unable to submit question");
+      return { question: data };
+    }
+    case "moderate_question": {
+      await requireHost(meetingId, subject);
+      const questionId = requireString(input.questionId, "questionId", 64);
+      const status = input.status;
+      if (!["answered","dismissed","open"].includes(String(status))) throw new ApiError(400, "INVALID_STATUS", "Invalid question status");
+      const { data, error } = await db.from("mw_meeting_questions").update({ status, answered_by: status === "answered" ? subject : null, answered_at: status === "answered" ? new Date().toISOString() : null }).eq("id", questionId).eq("meeting_id", meetingId).select("*").single();
+      if (error) throw new ApiError(500, "DATABASE_ERROR", "Unable to moderate question");
+      return { question: data };
+    }
+    case "create_breakout_room": {
+      await requireHost(meetingId, subject);
+      const name = requireString(input.name, "name", 120);
+      const { data, error } = await db.from("mw_breakout_rooms").insert({ meeting_id: meetingId, name }).select("*").single();
+      if (error) throw new ApiError(409, "BREAKOUT_ROOM_CONFLICT", "Unable to create breakout room");
+      await audit(meetingId, subject, "breakout.created", { roomId: data.id }); return { room: data };
+    }
+    case "assign_breakout_room": {
+      await requireHost(meetingId, subject);
+      const roomId = requireString(input.roomId, "roomId", 64);
+      const target = requireString(input.userSubject, "userSubject", 255);
+      const room = await db.from("mw_breakout_rooms").select("id").eq("id", roomId).eq("meeting_id", meetingId).maybeSingle();
+      if (!room.data) throw new ApiError(404, "BREAKOUT_NOT_FOUND", "Breakout room not found");
+      const { error } = await db.from("mw_breakout_assignments").upsert({ room_id: roomId, user_subject: target, assigned_by: subject }, { onConflict: "room_id,user_subject" });
+      if (error) throw new ApiError(500, "DATABASE_ERROR", "Unable to assign participant");
+      return { assigned: true };
+    }
+    default: throw new ApiError(400, "UNKNOWN_ACTION", "Unsupported MeetWave action");
+  }
+}
+
+Deno.serve(async (req: Request) => {
+  if (req.method === "OPTIONS") return new Response(null, { status: 204, headers });
+  if (req.method !== "POST") return response(405, { error: { code: "METHOD_NOT_ALLOWED", message: "Use POST" } });
+  try {
+    const { subject } = await authenticate(req);
+    const input = await req.json();
+    if (!input || typeof input !== "object" || Array.isArray(input)) throw new ApiError(400, "INVALID_BODY", "JSON object required");
+    const action = requireString(input.action, "action", 80);
+    const requestId = crypto.randomUUID();
+    const result = await dispatch(action, input, subject, req.headers.get("idempotency-key"));
+    return response(200, { ...result, requestId });
+  } catch (error) {
+    const e = error instanceof ApiError ? error : new ApiError(500, "INTERNAL_ERROR", "MeetWave could not complete the request");
+    if (e.status >= 500) console.error("meetwave_api_error", e.code);
+    return response(e.status, { error: { code: e.code, message: e.message }, requestId: crypto.randomUUID() });
+  }
+});
