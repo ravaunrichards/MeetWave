@@ -318,6 +318,12 @@ async function dispatch(action: string, input: Record<string, unknown>, subject:
       if (error) throw new ApiError(500, "DATABASE_ERROR", "Unable to load raised hands");
       return { hands: data };
     }
+    case "list_reactions": {
+      if (!await meetingRole(meetingId, subject)) throw new ApiError(403, "ACCESS_DENIED", "Meeting membership is required");
+      const { data, error } = await db.from("mw_meeting_reactions").select("id,user_subject,reaction,created_at").eq("meeting_id", meetingId).order("created_at", { ascending: false }).limit(100);
+      if (error) throw new ApiError(500, "DATABASE_ERROR", "Unable to load reactions");
+      return { reactions: data };
+    }
     case "send_reaction": {
       if (!await meetingRole(meetingId, subject)) throw new ApiError(403, "ACCESS_DENIED", "Meeting membership is required");
       const reaction = requireString(input.reaction, "reaction", 32);
