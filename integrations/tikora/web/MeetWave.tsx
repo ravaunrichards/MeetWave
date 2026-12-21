@@ -513,7 +513,10 @@ export default function MeetWave({ onClose }: { onClose: () => void }) {
             <div className="meetwave-video-grid">
               {participants.map((participant) => <div className="meetwave-participant-wrap" key={participant.identity}>
                 <ParticipantTile participant={participant} local={participant.identity === room.localParticipant.identity} />
-                {(activeMeeting?.role === 'host' || activeMeeting?.role === 'co_host') && participant.identity !== room.localParticipant.identity && <button className="meetwave-remove-participant" onClick={() => void removeParticipant(participant.identity)}>Remove participant</button>}
+                {(activeMeeting?.role === 'host' || activeMeeting?.role === 'co_host') && participant.identity !== room.localParticipant.identity && <div className="meetwave-participant-actions">
+                  {activeMeeting?.role === 'host' && <button onClick={() => void assignCohost(participant.identity, 'co_host')}>Make co-host</button>}
+                  <button className="meetwave-remove-participant" onClick={() => void removeParticipant(participant.identity)}>Remove participant</button>
+                </div>}
               </div>)}
             </div>
             <div className="meetwave-controls">
@@ -538,6 +541,56 @@ export default function MeetWave({ onClose }: { onClose: () => void }) {
             <span className="meetwave-kicker">MEETING CHAT</span><h2>Conversation</h2>
             <div className="meetwave-chat-history">{messages.map((message) => <article key={message.id}><small>{message.sender_id === room.localParticipant.identity ? 'You' : message.sender_id.slice(0, 8)}</small><p>{message.body}</p></article>)}</div>
             <div className="meetwave-chat-compose"><input value={messageDraft} onChange={(event) => setMessageDraft(event.target.value)} onKeyDown={(event) => { if (event.key === 'Enter') void sendMessage() }} placeholder="Message participants…" maxLength={8000} /><button onClick={() => void sendMessage()} disabled={!messageDraft.trim()}>Send</button></div>
+
+            <section className="meetwave-collaboration-tools">
+              <span className="meetwave-kicker">COLLABORATION</span>
+              <h2>Polls</h2>
+              {(activeMeeting?.role === 'host' || activeMeeting?.role === 'co_host' || activeMeeting?.role === 'presenter') && <div className="meetwave-tool-form">
+                <input value={pollQuestion} onChange={(event) => setPollQuestion(event.target.value)} placeholder="Ask a question" maxLength={1000} />
+                <textarea value={pollOptionsDraft} onChange={(event) => setPollOptionsDraft(event.target.value)} placeholder="One option per line" rows={3} />
+                <button onClick={() => void createPoll()} disabled={!pollQuestion.trim() || pollOptionsDraft.split(/\\r?\\n/).filter((value) => value.trim()).length < 2}>Create poll</button>
+              </div>}
+              {polls.map((poll) => <article className="meetwave-tool-card" key={poll.id}>
+                <strong>{poll.question}</strong><small>{poll.status}</small>
+                {poll.options.map((option, index) => <button key={index} disabled={poll.status !== 'open'} className={myVotes[poll.id] === index ? 'is-active' : ''} onClick={() => void votePoll(poll.id, index)}>{option}</button>)}
+                {(activeMeeting?.role === 'host' || activeMeeting?.role === 'co_host' || activeMeeting?.role === 'presenter') && poll.status === 'open' && <button onClick={() => void closePoll(poll.id)}>Close poll</button>}
+              </article>)}
+
+              <div className="meetwave-tool-divider" />
+              <h2>Whiteboards</h2>
+              {(activeMeeting?.role === 'host' || activeMeeting?.role === 'co_host' || activeMeeting?.role === 'presenter') && <button onClick={() => void createWhiteboard()}>Create whiteboard</button>}
+              {whiteboards.map((board) => <p key={board.id}>{board.title} · saved board</p>)}
+
+              <div className="meetwave-tool-divider" />
+              <h2>Breakout rooms</h2>
+              {(activeMeeting?.role === 'host' || activeMeeting?.role === 'co_host') && <div className="meetwave-tool-form">
+                <input value={breakoutName} onChange={(event) => setBreakoutName(event.target.value)} placeholder="Breakout room name" maxLength={100} />
+                <button onClick={() => void createBreakoutRoom()} disabled={!breakoutName.trim()}>Create room</button>
+              </div>}
+              {breakoutRooms.map((breakout) => <article className="meetwave-tool-card" key={breakout.id}>
+                <strong>{breakout.name}</strong><small>{breakout.status}</small>
+                {(activeMeeting?.role === 'host' || activeMeeting?.role === 'co_host') && <>
+                  <select value={selectedBreakoutParticipant} onChange={(event) => setSelectedBreakoutParticipant(event.target.value)}>
+                    <option value="">Choose participant</option>
+                    {participants.filter((person) => person.identity !== room.localParticipant.identity).map((person) => <option key={person.identity} value={person.identity}>{person.name || person.identity}</option>)}
+                  </select>
+                  <button disabled={!selectedBreakoutParticipant || breakout.status !== 'open'} onClick={() => void assignBreakoutParticipant(breakout.id)}>Assign participant</button>
+                </>}
+              </article>)}
+              <p className="meetwave-tool-note">Breakout assignments are saved, but moving media between rooms is not yet enabled.</p>
+
+              <div className="meetwave-tool-divider" />
+              <h2>Webinar</h2>
+              {activeMeeting?.role === 'host' && <button onClick={() => void createWebinar()}>Enable webinar registration</button>}
+              <input value={webinarId} onChange={(event) => setWebinarId(event.target.value)} placeholder="Webinar ID" />
+              <button onClick={() => void registerWebinar()} disabled={!webinarId.trim()}>Register for webinar</button>
+
+              {(activeMeeting?.role === 'host' || activeMeeting?.role === 'co_host') && <>
+                <div className="meetwave-tool-divider" />
+                <h2>Attendance</h2>
+                <p>{attendance.length} attendance records loaded.</p>
+              </>}
+            </section>
           </aside>
         </div>
       )}
