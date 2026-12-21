@@ -92,3 +92,6 @@
 .meetwave-question-list .meetwave-tool-card button{margin-right:6px}
 .meetwave-hand-raise-list{display:grid;gap:6px;padding:12px;margin-top:12px;border:1px solid var(--mw-border,#334155);border-radius:12px}
 .meetwave-tool-form textarea{width:100%;min-height:84px;resize:vertical;border:1px solid var(--mw-border,#334155);border-radius:10px;background:var(--mw-input,#0f172a);color:inherit;padding:12px;font:inherit}
+
+.meetwave-reaction-feed{display:flex;flex-wrap:wrap;gap:8px;min-height:36px;margin:8px 0}
+.meetwave-reaction-feed span{display:grid;place-items:center;min-width:36px;min-height:36px;border-radius:50%;background:#26324b;border:1px solid #ffffff24;font-size:20px}
