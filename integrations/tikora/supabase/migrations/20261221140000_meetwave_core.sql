@@ -387,6 +387,7 @@ end;
 $$;
 
 grant select on public.meetwave_meetings, public.meetwave_participants, public.meetwave_messages to authenticated;
+grant select on public.meetwave_polls, public.meetwave_poll_responses, public.meetwave_whiteboards, public.meetwave_breakout_rooms, public.meetwave_breakout_assignments to authenticated;
 grant select, insert, update on public.meetwave_user_settings to authenticated;
 grant usage, select on sequence public.meetwave_audit_logs_id_seq to service_role;
 
@@ -436,16 +437,53 @@ on public.meetwave_user_settings for update to authenticated
 using (user_id = (select auth.uid()))
 with check (user_id = (select auth.uid()));
 
+create policy "MeetWave members can read polls"
+on public.meetwave_polls for select to authenticated
+using (public.meetwave_is_member(meeting_id));
+
+create policy "MeetWave members can read poll responses"
+on public.meetwave_poll_responses for select to authenticated
+using (
+  exists (
+    select 1 from public.meetwave_polls p
+    where p.id = poll_id and public.meetwave_is_member(p.meeting_id)
+  )
+);
+
+create policy "MeetWave members can read whiteboards"
+on public.meetwave_whiteboards for select to authenticated
+using (public.meetwave_is_member(meeting_id));
+
+create policy "MeetWave members can read breakout rooms"
+on public.meetwave_breakout_rooms for select to authenticated
+using (public.meetwave_is_member(meeting_id));
+
+create policy "MeetWave members can read breakout assignments"
+on public.meetwave_breakout_assignments for select to authenticated
+using (
+  exists (
+    select 1 from public.meetwave_breakout_rooms b
+    where b.id = breakout_room_id and public.meetwave_is_member(b.meeting_id)
+  )
+);
+
 do $meetwave_pub$
+declare
+  t text;
 begin
-  if not exists (
-    select 1 from pg_publication_tables
-    where pubname = 'supabase_realtime'
-      and schemaname = 'public'
-      and tablename = 'meetwave_messages'
-  ) then
-    alter publication supabase_realtime add table public.meetwave_messages;
-  end if;
+  foreach t in array array[
+    'meetwave_messages','meetwave_polls','meetwave_poll_responses',
+    'meetwave_whiteboards','meetwave_breakout_rooms','meetwave_breakout_assignments'
+  ] loop
+    if not exists (
+      select 1 from pg_publication_tables
+      where pubname = 'supabase_realtime'
+        and schemaname = 'public'
+        and tablename = t
+    ) then
+      execute format('alter publication supabase_realtime add table public.%I', t);
+    end if;
+  end loop;
 end;
 $meetwave_pub$;
 
