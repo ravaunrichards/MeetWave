@@ -459,12 +459,14 @@ export default function MeetWave({ onClose }: { onClose: () => void }) {
 
   const refreshCollaboration = useCallback(async () => {
     if (!activeMeeting) return
-    const [pollResult, whiteboardResult, breakoutResult, questionResult] = await Promise.all([
+    const [pollResult, whiteboardResult, breakoutResult, questionResult, ownHandRaise] = await Promise.all([
       callMeetWave<{ polls: Poll[]; myVotes: Array<{ poll_id: string; option_index: number }> }>('list_polls', { meetingId: activeMeeting.id }),
       callMeetWave<{ whiteboards: Whiteboard[] }>('list_whiteboards', { meetingId: activeMeeting.id }),
       callMeetWave<{ breakoutRooms: BreakoutRoom[] }>('list_breakout_rooms', { meetingId: activeMeeting.id }),
       callMeetWave<{ questions: Question[] }>('list_questions', { meetingId: activeMeeting.id }),
+      callMeetWave<{ raised: boolean }>('get_hand_raise', { meetingId: activeMeeting.id }),
     ])
+    setHandRaised(Boolean(ownHandRaise.raised))
     setPolls(pollResult.polls || [])
     setMyVotes(Object.fromEntries((pollResult.myVotes || []).map((vote) => [vote.poll_id, vote.option_index])))
     setWhiteboards(whiteboardResult.whiteboards || [])
