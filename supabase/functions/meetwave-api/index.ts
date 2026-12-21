@@ -277,7 +277,7 @@ async function dispatch(action: string, input: Record<string, unknown>, subject:
     case "create_invitation": {
       await requireHost(meetingId, subject);
       const inviteeEmail = requireString(input.email, "email", 254).toLowerCase();
-      if (!/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(inviteeEmail)) throw new ApiError(400, "INVALID_EMAIL", "Enter a valid invitee email address");
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(inviteeEmail)) throw new ApiError(400, "INVALID_EMAIL", "Enter a valid invitee email address");
       const token = crypto.randomUUID() + crypto.randomUUID();
       const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(token));
       const tokenHash = Array.from(new Uint8Array(digest), b => b.toString(16).padStart(2,"0")).join("");
