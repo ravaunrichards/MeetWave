@@ -113,6 +113,7 @@ export default function MeetWave({ onClose }: { onClose: () => void }) {
   const [waitingForAdmission, setWaitingForAdmission] = useState(false)
   const [waitingMeetingCode, setWaitingMeetingCode] = useState('')
   const [waitingRoomEnabled, setWaitingRoomEnabled] = useState(false)
+  const [meetingLocked, setMeetingLocked] = useState(false)
   const [waitingEntries, setWaitingEntries] = useState<WaitingEntry[]>([])
 
   const refreshMeetings = useCallback(async () => {
@@ -156,6 +157,9 @@ export default function MeetWave({ onClose }: { onClose: () => void }) {
       void callMeetWave<{ enabled: boolean }>('get_waiting_room', { meetingId: activeMeeting.id })
         .then((result) => { if (mounted) setWaitingRoomEnabled(result.enabled) })
         .catch(() => { if (mounted) setWaitingRoomEnabled(false) })
+      void callMeetWave<{ locked: boolean }>('get_meeting_lock', { meetingId: activeMeeting.id })
+        .then((result) => { if (mounted) setMeetingLocked(result.locked) })
+        .catch(() => { if (mounted) setMeetingLocked(false) })
       void callMeetWave<{ waiting: WaitingEntry[] }>('list_waiting_room', { meetingId: activeMeeting.id })
         .then((result) => { if (mounted) setWaitingEntries(result.waiting || []) })
         .catch(() => { if (mounted) setWaitingEntries([]) })
@@ -168,6 +172,15 @@ export default function MeetWave({ onClose }: { onClose: () => void }) {
     }
     return () => { mounted = false }
   }, [activeMeeting?.id, activeMeeting?.role])
+
+  const updateMeetingLock = async (locked: boolean) => {
+    if (!activeMeeting) return
+    try {
+      const result = await callMeetWave<{ locked: boolean }>('set_meeting_lock', { meetingId: activeMeeting.id, locked })
+      setMeetingLocked(result.locked)
+      setNotice(result.locked ? 'Meeting locked. New participants cannot join.' : 'Meeting unlocked.')
+    } catch (err) { setError(err instanceof Error ? err.message : 'Could not update meeting lock.') }
+  }
 
   const updateWaitingRoom = async (enabled: boolean) => {
     if (!activeMeeting) return
@@ -510,14 +523,16 @@ export default function MeetWave({ onClose }: { onClose: () => void }) {
     setBreakoutRooms(breakoutResult.breakoutRooms || [])
     setQuestions(questionResult.questions || [])
     if (activeMeeting.role === 'host' || activeMeeting.role === 'co_host') {
-      const [handResult, waitingResult, settingResult] = await Promise.all([
+      const [handResult, waitingResult, settingResult, lockResult] = await Promise.all([
         callMeetWave<{ handRaises: HandRaise[] }>('list_hand_raises', { meetingId: activeMeeting.id }),
         callMeetWave<{ waiting: WaitingEntry[] }>('list_waiting_room', { meetingId: activeMeeting.id }),
         callMeetWave<{ enabled: boolean }>('get_waiting_room', { meetingId: activeMeeting.id }),
+        callMeetWave<{ locked: boolean }>('get_meeting_lock', { meetingId: activeMeeting.id }),
       ])
       setHandRaises(handResult.handRaises || [])
       setWaitingEntries(waitingResult.waiting || [])
       setWaitingRoomEnabled(settingResult.enabled)
+      setMeetingLocked(lockResult.locked)
     }
   }, [activeMeeting?.id, activeMeeting?.role])
 
@@ -684,7 +699,10 @@ export default function MeetWave({ onClose }: { onClose: () => void }) {
             </section>}
             {(activeMeeting?.role === 'host' || activeMeeting?.role === 'co_host') && <section className="meetwave-invite-panel">
               <span className="meetwave-kicker">ADMISSION</span><h2>Waiting room</h2>
-              {activeMeeting?.role === 'host' && <label className="meetwave-setting"><span>Require host admission for new participants</span><input type="checkbox" checked={waitingRoomEnabled} onChange={(event) => void updateWaitingRoom(event.target.checked)} /></label>}
+              {activeMeeting?.role === 'host' && <>
+                <label className="meetwave-setting"><span>Require host admission for new participants</span><input type="checkbox" checked={waitingRoomEnabled} onChange={(event) => void updateWaitingRoom(event.target.checked)} /></label>
+                <label className="meetwave-setting"><span>Lock meeting to new participants</span><input type="checkbox" checked={meetingLocked} onChange={(event) => void updateMeetingLock(event.target.checked)} /></label>
+              </>}
               <p>{waitingEntries.length} participant(s) waiting.</p>
               {waitingEntries.map((entry) => <div className="meetwave-invite-result" key={entry.id}>
                 <span><strong>{entry.user_id.slice(0, 8)}</strong><small>{new Date(entry.requested_at).toLocaleTimeString()}</small></span>
