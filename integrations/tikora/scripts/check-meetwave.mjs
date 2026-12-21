@@ -10,6 +10,7 @@ const adapter = read('../web/lib/supabase.ts')
 const entry = read('../web/main.tsx')
 const webPackage = JSON.parse(read('../web/package.json'))
 const workflow = read('../../../.github/workflows/meetwave-web.yml')
+const featureMatrix = read('../../../docs/MEETWAVE_ENTERPRISE_FEATURE_MATRIX.md')
 
 const checks = [
   ['MeetWave owns an isolated meeting schema', migration.includes('create table if not exists public.meetwave_meetings') && !migration.includes('create table if not exists public.live_rooms')],
@@ -45,6 +46,7 @@ const checks = [
   ['Hand raise endpoints require active meeting membership', ['toggle_hand_raise','get_hand_raise','list_hand_raises'].every((action) => api.includes("action === '" + action + "'"))],
   ['Reactions validate allowed values and enforce rate limiting', api.includes("action === 'send_reaction'") && api.includes('allowedReactions') && api.includes('Please wait before sending another reaction.')],
   ['MeetWave UI displays and updates Q&A, hand raises and realtime reactions', ui.includes('askQuestion') && ui.includes('voteQuestion') && ui.includes('toggleHandRaise') && ui.includes('sendReaction') && ui.includes('meetwave_reactions')],
+  ['Enterprise feature matrix distinguishes partial features from production-ready capabilities', featureMatrix.includes('Partial or not yet implemented') && featureMatrix.includes('Hard production gates') && featureMatrix.includes('CI success means')],
   ['Q&A questions and votes have constrained schema and uniqueness', interactionMigration.includes('meetwave_questions') && interactionMigration.includes('meetwave_question_votes') && interactionMigration.includes('primary key (question_id, user_id)')],
   ['Hand raising is unique per participant and meeting', interactionMigration.includes('meetwave_hand_raises') && interactionMigration.includes('primary key (meeting_id, user_id)')],
   ['Reactions use a fixed allowed vocabulary and lookup index', interactionMigration.includes("'thumbs_up', 'clap', 'heart', 'laugh', 'wow', 'celebrate'") && interactionMigration.includes('meetwave_reactions_meeting_created_idx')],
