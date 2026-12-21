@@ -396,6 +396,19 @@ export default function MeetWave({ onClose }: { onClose: () => void }) {
     } catch (err) { setError(err instanceof Error ? err.message : 'Could not load meeting chat.') }
   }
 
+  const refreshCollaboration = useCallback(async () => {
+    if (!activeMeeting) return
+    const [pollResult, whiteboardResult, breakoutResult] = await Promise.all([
+      callMeetWave<{ polls: Poll[]; myVotes: Array<{ poll_id: string; option_index: number }> }>('list_polls', { meetingId: activeMeeting.id }),
+      callMeetWave<{ whiteboards: Whiteboard[] }>('list_whiteboards', { meetingId: activeMeeting.id }),
+      callMeetWave<{ breakoutRooms: BreakoutRoom[] }>('list_breakout_rooms', { meetingId: activeMeeting.id }),
+    ])
+    setPolls(pollResult.polls || [])
+    setMyVotes(Object.fromEntries((pollResult.myVotes || []).map((vote) => [vote.poll_id, vote.option_index])))
+    setWhiteboards(whiteboardResult.whiteboards || [])
+    setBreakoutRooms(breakoutResult.breakoutRooms || [])
+  }, [activeMeeting?.id])
+
   const sendMessage = async () => {
     if (!activeMeeting || !messageDraft.trim()) return
     try {
@@ -428,9 +441,12 @@ export default function MeetWave({ onClose }: { onClose: () => void }) {
         setMessages((current) => current.some((item) => item.id === incoming.id)
           ? current : [...current, incoming].slice(-200))
       })
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'meetwave_polls', filter: 'meeting_id=eq.' + activeMeeting.id }, () => { void refreshCollaboration() })
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'meetwave_whiteboards', filter: 'meeting_id=eq.' + activeMeeting.id }, () => { void refreshCollaboration() })
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'meetwave_breakout_rooms', filter: 'meeting_id=eq.' + activeMeeting.id }, () => { void refreshCollaboration() })
       .subscribe()
     return () => { void client.removeChannel(channel) }
-  }, [activeMeeting?.id])
+  }, [activeMeeting?.id, refreshCollaboration])
 
   useEffect(() => () => { if (room) void room.disconnect() }, [room])
 
