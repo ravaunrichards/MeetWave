@@ -706,7 +706,7 @@ Deno.serve(async (request: Request) => {
       meeting_id: meetingId, user_id: userId, body: question, status: 'submitted',
     }).select('id,meeting_id,user_id,body,status,is_anonymous,created_at').single()
     if (error) return json({ error: 'Could not submit your question.' }, 500)
-    return json({ question: data })
+    return json({ question: { ...data, vote_count: 0 } })
   }
 
   if (action === 'list_questions') {
@@ -742,7 +742,9 @@ Deno.serve(async (request: Request) => {
       question_id: questionId, user_id: userId,
     }, { onConflict: 'question_id,user_id', ignoreDuplicates: true })
     if (error) return json({ error: 'Could not record your vote.' }, 500)
-    return json({ success: true })
+    const votes = await admin.from('meetwave_question_votes').select('user_id', { count: 'exact', head: true }).eq('question_id', questionId)
+    if (votes.error) return json({ error: 'Vote saved, but the vote total could not be refreshed.' }, 500)
+    return json({ success: true, vote_count: votes.count ?? 0 })
   }
 
   if (action === 'moderate_question') {
