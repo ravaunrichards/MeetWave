@@ -1,7 +1,7 @@
 import { createClient } from "https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm";
 
 const TIKORA_URL = "https://wqakxkumflxptmhwktoz.supabase.co";
-const TIKORA_KEY = "sb_publishable_Arix6Seg3zyPE5cn6Hb0lA_lbh_6sLd";
+const TIKORA_KEY = "sb_publishable_GFKf1lypvIpL92Ao-CLj2Q_Y_loD2SV";
 const MEETWAVE_URL = "https://phdnmwkyycstykjxocsr.supabase.co";
 const MEETWAVE_KEY = "sb_publishable_Arix6Seg3zyPE5cn6Hb0lA_lbh_6sLd";
 const API_URL = MEETWAVE_URL + "/functions/v1/meetwave-api";
