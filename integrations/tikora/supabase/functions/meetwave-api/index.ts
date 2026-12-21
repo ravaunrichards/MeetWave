@@ -167,14 +167,15 @@ Deno.serve(async (request: Request) => {
     if (!preMeeting || ['ended', 'cancelled'].includes(preMeeting.status)) {
       return json({ error: 'Meeting is unavailable.' }, 404)
     }
-    if (preMeeting.visibility === 'private' && preMeeting.host_id !== userId) {
+    const { data: existingMember } = await admin.from('meetwave_participants').select('status')
+      .eq('meeting_id', preMeeting.id).eq('user_id', userId).maybeSingle()
+    if (preMeeting.visibility === 'private' && preMeeting.host_id !== userId &&
+        (!existingMember || !['joined', 'left'].includes(existingMember.status))) {
       const { data: invitation } = await admin.from('meetwave_invitations').select('id')
         .eq('meeting_id', preMeeting.id).eq('invitee_id', userId).eq('status', 'pending')
         .gt('expires_at', new Date().toISOString()).maybeSingle()
       if (!invitation) return json({ error: 'A valid invitation is required to join this private meeting.' }, 403)
     }
-    const { data: existingMember } = await admin.from('meetwave_participants').select('status')
-      .eq('meeting_id', preMeeting.id).eq('user_id', userId).maybeSingle()
     if (existingMember && ['removed', 'blocked'].includes(existingMember.status)) {
       return json({ error: 'You are not allowed to rejoin this meeting.' }, 403)
     }
