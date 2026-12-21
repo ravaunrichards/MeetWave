@@ -161,6 +161,38 @@ Deno.serve(async (request: Request) => {
   if (action === 'join') {
     const code = typeof body.meetingCode === 'string' ? body.meetingCode.trim().toUpperCase() : ''
     if (!/^[A-Z0-9]{10,16}$/.test(code)) return json({ error: 'Enter a valid MeetWave meeting code.' }, 400)
+    const { data: preMeeting } = await admin.from('meetwave_meetings')
+      .select('id,host_id,settings,visibility,status')
+      .eq('meeting_code', code).maybeSingle()
+    if (!preMeeting || ['ended', 'cancelled'].includes(preMeeting.status)) {
+      return json({ error: 'Meeting is unavailable.' }, 404)
+    }
+    if (preMeeting.visibility === 'private' && preMeeting.host_id !== userId) {
+      const { data: invitation } = await admin.from('meetwave_invitations').select('id')
+        .eq('meeting_id', preMeeting.id).eq('invitee_id', userId).eq('status', 'pending')
+        .gt('expires_at', new Date().toISOString()).maybeSingle()
+      if (!invitation) return json({ error: 'A valid invitation is required to join this private meeting.' }, 403)
+    }
+    if (preMeeting.settings?.waiting_room_enabled === true && preMeeting.host_id !== userId) {
+      const { data: existingMember } = await admin.from('meetwave_participants').select('status')
+        .eq('meeting_id', preMeeting.id).eq('user_id', userId).maybeSingle()
+      if (existingMember && ['removed', 'blocked'].includes(existingMember.status)) {
+        return json({ error: 'You are not allowed to rejoin this meeting.' }, 403)
+      }
+      const { data: queueEntry } = await admin.from('meetwave_waiting_room').select('status')
+        .eq('meeting_id', preMeeting.id).eq('user_id', userId).maybeSingle()
+      if (queueEntry?.status === 'denied') return json({ error: 'The host denied your meeting admission.' }, 403)
+      if (!existingMember || !['joined', 'left'].includes(existingMember.status)) {
+        if (queueEntry?.status !== 'admitted') {
+          const { error: queueError } = await admin.from('meetwave_waiting_room').upsert({
+            meeting_id: preMeeting.id, user_id: userId, status: 'waiting',
+            requested_at: new Date().toISOString(), reviewed_at: null, reviewed_by: null,
+          }, { onConflict: 'meeting_id,user_id' })
+          if (queueError) return json({ error: 'Could not request meeting admission.' }, 500)
+          return json({ waiting: true, meeting: { id: preMeeting.id }, message: 'Waiting for the host to admit you.' })
+        }
+      }
+    }
     const { data: joined, error: joinError } = await admin.rpc('meetwave_join_meeting', {
       p_meeting_code: code,
       p_user_id: userId,
@@ -836,6 +868,83 @@ Deno.serve(async (request: Request) => {
     }).select('id,reaction,created_at,user_id').single()
     if (error) return json({ error: 'Could not send reaction.' }, 500)
     return json({ reaction: data })
+  }
+
+  if (action === 'set_waiting_room') {
+    const meetingId = typeof body.meetingId === 'string' ? body.meetingId : ''
+    if (!/^[0-9a-f-]{36}$/i.test(meetingId) || typeof body.enabled !== 'boolean') {
+      return json({ error: 'Meeting ID and enabled state are required.' }, 400)
+    }
+    const { data: meeting } = await admin.from('meetwave_meetings').select('host_id,settings')
+      .eq('id', meetingId).maybeSingle()
+    if (!meeting || meeting.host_id !== userId) return json({ error: 'Only the meeting host can change waiting room settings.' }, 403)
+    const settings = meeting.settings && typeof meeting.settings === 'object' ? meeting.settings : {}
+    const nextSettings = { ...settings, waiting_room_enabled: body.enabled }
+    const { error } = await admin.from('meetwave_meetings').update({
+      settings: nextSettings, updated_at: new Date().toISOString(),
+    }).eq('id', meetingId)
+    if (error) return json({ error: 'Could not update waiting room settings.' }, 500)
+    await admin.from('meetwave_audit_logs').insert({
+      meeting_id: meetingId, actor_id: userId, action: 'waiting_room.setting_changed',
+      metadata: { enabled: body.enabled },
+    })
+    return json({ enabled: body.enabled })
+  }
+
+  if (action === 'get_waiting_room') {
+    const meetingId = typeof body.meetingId === 'string' ? body.meetingId : ''
+    if (!/^[0-9a-f-]{36}$/i.test(meetingId)) return json({ error: 'Valid meeting ID required.' }, 400)
+    const { data: meeting } = await admin.from('meetwave_meetings').select('host_id,settings')
+      .eq('id', meetingId).maybeSingle()
+    const { data: actor } = await admin.from('meetwave_participants').select('role,status')
+      .eq('meeting_id', meetingId).eq('user_id', userId).eq('status', 'joined').maybeSingle()
+    if (!meeting || (meeting.host_id !== userId && actor?.role !== 'co_host')) {
+      return json({ error: 'Only the host or co-host can manage the waiting room.' }, 403)
+    }
+    return json({ enabled: meeting.settings?.waiting_room_enabled === true })
+  }
+
+  if (action === 'list_waiting_room') {
+    const meetingId = typeof body.meetingId === 'string' ? body.meetingId : ''
+    if (!/^[0-9a-f-]{36}$/i.test(meetingId)) return json({ error: 'Valid meeting ID required.' }, 400)
+    const { data: meeting } = await admin.from('meetwave_meetings').select('host_id')
+      .eq('id', meetingId).maybeSingle()
+    const { data: actor } = await admin.from('meetwave_participants').select('role,status')
+      .eq('meeting_id', meetingId).eq('user_id', userId).eq('status', 'joined').maybeSingle()
+    if (!meeting || (meeting.host_id !== userId && actor?.role !== 'co_host')) {
+      return json({ error: 'Only the host or co-host can view the waiting room.' }, 403)
+    }
+    const { data, error } = await admin.from('meetwave_waiting_room')
+      .select('id,user_id,status,requested_at').eq('meeting_id', meetingId).eq('status', 'waiting')
+      .order('requested_at', { ascending: true }).limit(500)
+    if (error) return json({ error: 'Could not load the waiting room queue.' }, 500)
+    return json({ waiting: data ?? [] })
+  }
+
+  if (action === 'moderate_waiting_room') {
+    const waitingId = typeof body.waitingId === 'string' ? body.waitingId : ''
+    const status = body.status === 'admitted' || body.status === 'denied' ? body.status : ''
+    if (!/^[0-9a-f-]{36}$/i.test(waitingId) || !status) return json({ error: 'Valid waiting entry and decision required.' }, 400)
+    const { data: entry } = await admin.from('meetwave_waiting_room').select('id,meeting_id,user_id')
+      .eq('id', waitingId).eq('status', 'waiting').maybeSingle()
+    if (!entry) return json({ error: 'Waiting room entry not found or already reviewed.' }, 404)
+    const { data: meeting } = await admin.from('meetwave_meetings').select('host_id')
+      .eq('id', entry.meeting_id).maybeSingle()
+    const { data: actor } = await admin.from('meetwave_participants').select('role,status')
+      .eq('meeting_id', entry.meeting_id).eq('user_id', userId).eq('status', 'joined').maybeSingle()
+    if (!meeting || (meeting.host_id !== userId && actor?.role !== 'co_host')) {
+      return json({ error: 'Only the host or co-host can admit participants.' }, 403)
+    }
+    const { error } = await admin.from('meetwave_waiting_room').update({
+      status, reviewed_at: new Date().toISOString(), reviewed_by: userId,
+    }).eq('id', waitingId).eq('status', 'waiting')
+    if (error) return json({ error: 'Could not update waiting room entry.' }, 500)
+    await admin.from('meetwave_audit_logs').insert({
+      meeting_id: entry.meeting_id, actor_id: userId,
+      action: status === 'admitted' ? 'waiting_room.participant_admitted' : 'waiting_room.participant_denied',
+      metadata: { participant_id: entry.user_id },
+    })
+    return json({ success: true, status })
   }
 
   return json({ error: 'Unsupported MeetWave action.' }, 400)
