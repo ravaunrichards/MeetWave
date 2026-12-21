@@ -1,4 +1,5 @@
 import express from 'express';
+import { randomUUID } from 'node:crypto';
 import { Pool } from 'pg';
 import { createRemoteJWKSet, jwtVerify } from 'jose';
 import { AccessToken } from 'livekit-server-sdk';
@@ -41,7 +42,7 @@ app.use((req, res, next) => {
   next();
 });
 app.use((req, res, next) => {
-  req.id = req.get('x-request-id')?.slice(0, 100) || crypto.randomUUID();
+  req.id = req.get('x-request-id')?.slice(0, 100) || randomUUID();
   res.setHeader('X-Request-Id', req.id);
   next();
 });
@@ -124,6 +125,10 @@ app.post('/api/v1/meetings', async (req, res) => {
          VALUES ($1,$2,'host','joined') ON CONFLICT (meeting_id,user_subject) DO NOTHING`,
         [result.rows[0].id, req.subject],
       );
+      await client.query(
+        `INSERT INTO mw_meeting_access (meeting_id, user_subject, role) VALUES ($1,$2,'host') ON CONFLICT (meeting_id,user_subject) DO NOTHING`,
+        [result.rows[0].id, req.subject],
+      );
       return result.rows[0];
     });
     res.status(201).json({ meeting, requestId: req.id });
@@ -167,7 +172,8 @@ app.post('/api/v1/meetings/:meetingId/join', async (req, res) => {
       return res.status(503).json({ error: { code: 'MEDIA_NOT_CONFIGURED', message: 'Meeting media is not configured on the server' }, requestId: req.id });
     }
     const joined = await withUser(req.subject, async client => {
-      const found = await client.query('SELECT id,title,meeting_code,host_subject,status,max_participants FROM mw_meetings WHERE id=$1 FOR UPDATE', [req.params.meetingId]);
+      await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [req.params.meetingId]);
+      const found = await client.query('SELECT id,title,meeting_code,host_subject,status,max_participants FROM mw_meetings WHERE id=$1', [req.params.meetingId]);
       if (!found.rowCount) { const e = new Error('Meeting not found'); e.status = 404; throw e; }
       const meeting = found.rows[0];
       const membership = await client.query('SELECT role,status FROM mw_participants WHERE meeting_id=$1 AND user_subject=$2', [meeting.id, req.subject]);
@@ -179,6 +185,10 @@ app.post('/api/v1/meetings/:meetingId/join', async (req, res) => {
         `INSERT INTO mw_participants (meeting_id,user_subject,role,status)
          VALUES ($1,$2,'participant','joined')
          ON CONFLICT (meeting_id,user_subject) DO UPDATE SET status='joined', updated_at=now()`,
+        [meeting.id, req.subject],
+      );
+      await client.query(
+        `INSERT INTO mw_meeting_access (meeting_id,user_subject,role) VALUES ($1,$2,'participant') ON CONFLICT (meeting_id,user_subject) DO UPDATE SET role='participant'`,
         [meeting.id, req.subject],
       );
       return meeting;
