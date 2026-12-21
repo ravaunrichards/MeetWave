@@ -82,3 +82,13 @@
 .meetwave-participant-actions button{border:1px solid #ffffff24;border-radius:8px;background:#293452;color:#fff;padding:6px 9px;font-size:11px}
 .meetwave-participant-actions .meetwave-remove-participant{background:#642f42}
 @media(max-width:700px){.meetwave-auth-gate section{padding:22px}.meetwave-collaboration-tools{gap:10px}}
+
+.meetwave-reaction-row{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0}
+.meetwave-reaction-row button{min-width:42px;padding:9px;border:1px solid var(--mw-border,#334155);border-radius:12px;background:var(--mw-panel,#172033);font-size:20px;cursor:pointer}
+.meetwave-question-list{display:grid;gap:10px;margin-top:14px}
+.meetwave-question-list .meetwave-tool-card{display:grid;gap:8px}
+.meetwave-question-list .meetwave-tool-card p{margin:0;overflow-wrap:anywhere}
+.meetwave-question-list .meetwave-tool-card small,.meetwave-hand-raise-list small{color:var(--mw-muted,#9ca3af)}
+.meetwave-question-list .meetwave-tool-card button{margin-right:6px}
+.meetwave-hand-raise-list{display:grid;gap:6px;padding:12px;margin-top:12px;border:1px solid var(--mw-border,#334155);border-radius:12px}
+.meetwave-tool-form textarea{width:100%;min-height:84px;resize:vertical;border:1px solid var(--mw-border,#334155);border-radius:10px;background:var(--mw-input,#0f172a);color:inherit;padding:12px;font:inherit}
