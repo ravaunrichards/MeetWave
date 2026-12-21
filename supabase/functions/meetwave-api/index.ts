@@ -89,33 +89,19 @@ async function createMeeting(input: Record<string, unknown>, subject: string, id
   const max = input.maxParticipants ?? 100;
   if (!Number.isInteger(max) || Number(max) < 2 || Number(max) > 1000) throw new ApiError(400, "INVALID_CAPACITY", "maxParticipants must be between 2 and 1000");
   if (!idem || idem.length > 128) throw new ApiError(400, "IDEMPOTENCY_KEY_REQUIRED", "Provide an Idempotency-Key header");
-  const existing = await db.from("mw_meetings").select("*").eq("host_subject", subject).eq("idempotency_key", idem).maybeSingle();
-  if (existing.error) throw new ApiError(500, "DATABASE_ERROR", "Unable to check idempotency key");
-  if (existing.data) return existing.data;
-  let scheduledAt: string | null = null;
-  if (input.scheduledAt != null) {
-    const date = new Date(String(input.scheduledAt));
-    if (!Number.isFinite(date.getTime()) || date.getTime() <= Date.now()) throw new ApiError(400, "INVALID_SCHEDULE", "scheduledAt must be a future timestamp");
-    scheduledAt = date.toISOString();
-  }
-  let created: any;
-  for (let attempt = 0; attempt < 3; attempt++) {
-    const insert = await db.from("mw_meetings").insert({
-      host_subject: subject, title, meeting_code: makeCode(), visibility, status: scheduledAt ? "scheduled" : "active",
-      scheduled_at: scheduledAt, max_participants: max, idempotency_key: idem,
-    }).select("*").single();
-    if (!insert.error) { created = insert.data; break; }
-    if (insert.error.code !== "23505") throw new ApiError(500, "DATABASE_ERROR", "Unable to create meeting");
-  }
-  if (!created) throw new ApiError(409, "MEETING_CODE_COLLISION", "Could not allocate a unique meeting code");
-  const rows = await Promise.all([
-    db.from("mw_meeting_access").insert({ meeting_id: created.id, user_subject: subject, role: "host" }),
-    db.from("mw_participants").insert({ meeting_id: created.id, user_subject: subject, role: "host", status: "joined", joined_at: new Date().toISOString() }),
-    db.from("mw_meeting_settings").insert({ meeting_id: created.id }),
-  ]);
-  if (rows.some(x => x.error)) {
-    await db.from("mw_meetings").delete().eq("id", created.id);
-    throw new ApiError(500, "MEETING_SETUP_FAILED", "Meeting setup failed and was rolled back");
+  const { data: created, error: createError } = await db.rpc("mw_create_meeting", {
+    p_host_subject: subject,
+    p_title: title,
+    p_meeting_code: makeCode(),
+    p_visibility: String(visibility),
+    p_status: scheduledAt ? "scheduled" : "active",
+    p_scheduled_at: scheduledAt,
+    p_max_participants: Number(max),
+    p_idempotency_key: idem,
+  });
+  if (createError || !created) {
+    const code = createError?.code === "23505" ? "MEETING_CODE_COLLISION" : "MEETING_CREATE_FAILED";
+    throw new ApiError(createError?.code === "23505" ? 409 : 500, code, "Unable to create meeting");
   }
   await audit(created.id, subject, "meeting.created");
   return created;
@@ -139,14 +125,18 @@ async function joinMeeting(meetingId: string, subject: string) {
   }
   const { count } = await db.from("mw_participants").select("*", { count: "exact", head: true }).eq("meeting_id", meetingId).eq("status", "joined");
   if ((count ?? 0) >= meeting.max_participants && role !== "host" && role !== "co_host") throw new ApiError(409, "MEETING_FULL", "Meeting participant limit has been reached");
-  if (!existingRole) {
-    const access = await db.from("mw_meeting_access").insert({ meeting_id: meetingId, user_subject: subject, role: "participant" });
-    if (access.error) throw new ApiError(500, "DATABASE_ERROR", "Unable to register participant access");
+  const { data: joinResult, error: joinError } = await db.rpc("mw_join_meeting", {
+    p_meeting_id: meetingId,
+    p_user_subject: subject,
+  });
+  if (joinError || !joinResult) {
+    const message = joinError?.message ?? "";
+    if (message.includes("MEETING_FULL")) throw new ApiError(409, "MEETING_FULL", "Meeting participant limit has been reached");
+    if (message.includes("INVITATION_REQUIRED")) throw new ApiError(403, "INVITATION_REQUIRED", "An invitation or host admission is required");
+    if (message.includes("REMOVED_FROM_MEETING")) throw new ApiError(403, "REMOVED_FROM_MEETING", "The host removed you from this meeting");
+    throw new ApiError(500, "JOIN_FAILED", "Unable to join meeting");
   }
-  const participant = await db.from("mw_participants").upsert({
-    meeting_id: meetingId, user_subject: subject, role: role ?? "participant", status: "joined", joined_at: new Date().toISOString(),
-  }, { onConflict: "meeting_id,user_subject" });
-  if (participant.error) throw new ApiError(500, "DATABASE_ERROR", "Unable to join meeting");
+  role = joinResult.role;
   if (!LIVEKIT_URL || !LIVEKIT_API_KEY || !LIVEKIT_API_SECRET) {
     await audit(meetingId, subject, "participant.joined_without_media");
     return { waiting: false, joined: true, meetingId, mediaConfigured: false, mediaError: "MEDIA_NOT_CONFIGURED" };
@@ -356,12 +346,12 @@ async function dispatch(action: string, input: Record<string, unknown>, subject:
     case "vote_question": {
       if (!await meetingRole(meetingId, subject)) throw new ApiError(403, "ACCESS_DENIED", "Meeting membership is required");
       const questionId = requireString(input.questionId, "questionId", 64);
-      const { error } = await db.from("mw_question_votes").insert({ question_id: questionId, voter_subject: subject });
-      if (error && error.code !== "23505") throw new ApiError(500, "DATABASE_ERROR", "Unable to record question vote");
-      if (!error) {
-        const { data: q } = await db.from("mw_meeting_questions").select("upvotes").eq("id", questionId).single();
-        if (q) await db.from("mw_meeting_questions").update({ upvotes: q.upvotes + 1 }).eq("id", questionId).eq("meeting_id", meetingId);
-      }
+      const { data: voted, error } = await db.rpc("mw_vote_question", {
+        p_question_id: questionId,
+        p_meeting_id: meetingId,
+        p_user_subject: subject,
+      });
+      if (error) throw new ApiError(500, "DATABASE_ERROR", "Unable to record question vote");
       return { recorded: true };
     }
     case "moderate_question": {
