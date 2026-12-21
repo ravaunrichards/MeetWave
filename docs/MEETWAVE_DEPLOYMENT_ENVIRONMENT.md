@@ -25,7 +25,7 @@ Optional server-only LiveKit secrets:
 - `LIVEKIT_API_KEY`
 - `LIVEKIT_API_SECRET`
 
-These three values must belong to the same LiveKit project. They have not been configured in MeetWave yet. The join endpoint returns `MEDIA_NOT_CONFIGURED` / media unavailable until all three are present. Do not replace them with placeholders.
+These three values must belong to the same LiveKit project. They have not been configured in MeetWave yet. The join endpoint can establish a collaboration-only participant session, returning `mediaConfigured: false`, until all three are present. Audio/video and screen sharing remain unavailable. Do not replace them with placeholders.
 
 ## Optional Node API service
 
