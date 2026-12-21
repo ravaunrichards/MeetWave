@@ -510,8 +510,14 @@ export default function MeetWave({ onClose }: { onClose: () => void }) {
     setBreakoutRooms(breakoutResult.breakoutRooms || [])
     setQuestions(questionResult.questions || [])
     if (activeMeeting.role === 'host' || activeMeeting.role === 'co_host') {
-      const result = await callMeetWave<{ handRaises: HandRaise[] }>('list_hand_raises', { meetingId: activeMeeting.id })
-      setHandRaises(result.handRaises || [])
+      const [handResult, waitingResult, settingResult] = await Promise.all([
+        callMeetWave<{ handRaises: HandRaise[] }>('list_hand_raises', { meetingId: activeMeeting.id }),
+        callMeetWave<{ waiting: WaitingEntry[] }>('list_waiting_room', { meetingId: activeMeeting.id }),
+        callMeetWave<{ enabled: boolean }>('get_waiting_room', { meetingId: activeMeeting.id }),
+      ])
+      setHandRaises(handResult.handRaises || [])
+      setWaitingEntries(waitingResult.waiting || [])
+      setWaitingRoomEnabled(settingResult.enabled)
     }
   }, [activeMeeting?.id, activeMeeting?.role])
 
@@ -554,6 +560,7 @@ export default function MeetWave({ onClose }: { onClose: () => void }) {
       .on('postgres_changes', { event: '*', schema: 'public', table: 'meetwave_questions', filter: 'meeting_id=eq.' + activeMeeting.id }, () => { void refreshCollaboration() })
       .on('postgres_changes', { event: '*', schema: 'public', table: 'meetwave_question_votes' }, () => { void refreshCollaboration() })
       .on('postgres_changes', { event: '*', schema: 'public', table: 'meetwave_hand_raises', filter: 'meeting_id=eq.' + activeMeeting.id }, () => { void refreshCollaboration() })
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'meetwave_waiting_room', filter: 'meeting_id=eq.' + activeMeeting.id }, () => { void refreshCollaboration() })
       .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'meetwave_reactions', filter: 'meeting_id=eq.' + activeMeeting.id }, (payload) => {
         const incoming = payload.new as ReactionEvent
         setRecentReactions((current) => [...current, incoming].slice(-8))
