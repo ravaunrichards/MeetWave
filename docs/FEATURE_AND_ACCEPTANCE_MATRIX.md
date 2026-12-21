@@ -15,6 +15,8 @@ This matrix distinguishes code present from behavior verified against real infra
 | Chat | Authenticated message history/send and Realtime inserts | Source contract checks only |
 | Preferences | Initial microphone/camera state, noise suppression and echo cancellation preferences | Source contract checks only |
 | Polls | Create, vote, close, member-scoped Realtime reads | API/UI source checks only |
+| Audience interaction | Q&A submission/voting/moderation, hand raising, constrained reactions | Source/contract CI only; live multi-user verification pending |
+| Admission controls | Host-controlled waiting room queue, admit/deny, meeting lock/unlock | Source/contract CI only; live multi-user verification pending |
 | Whiteboards | Create, list and JSON document update endpoints | Metadata/document API only; no drawing canvas or conflict resolution |
 | Breakout rooms | Create, list, close and persist participant assignments | Metadata only; no SFU room switching or participant media relocation |
 | Webinars | Create webinar and capacity-serialized registration | Registration API only; no webinar broadcast/host console |
@@ -24,7 +26,7 @@ This matrix distinguishes code present from behavior verified against real infra
 
 - Production-ready Tikora auth host integration, token renewal and revoked-session browser tests.
 - Real media end-to-end tests across multiple networks/devices, TURN/SFU resilience and concurrency.
-- Waiting room admission, host mute-all, remote camera/mic permissions, participant hand-raise, reactions and moderation queue.
+- Host mute-all, remote camera/mic permissions and full moderation queue workflows.
 - Breakout room media switching, timers, broadcast-to-breakouts and return-to-main-room behavior.
 - Collaborative whiteboard canvas, live strokes, cursors, undo/redo, export and conflict-safe persistence.
 - Recording start/stop, participant consent, LiveKit Egress lifecycle, private object storage, playback/download authorization and retention deletion.
