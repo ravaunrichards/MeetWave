@@ -21,6 +21,7 @@ This matrix distinguishes implemented source, CI-verified behavior, partial foun
 | Hand raising | Participant state, host/co-host queue and Realtime updates | Source in PR; hosted migration/function not deployed |
 | Reactions | Constrained reaction vocabulary, API rate limit and Realtime feed | Source in PR; hosted migration/function not deployed |
 | Waiting room | Host toggle, participant queue, admit/deny, membership checks and Realtime queue refresh | Source in PR; hosted migration/function not deployed |
+| Meeting lock | Host can lock/unlock new admissions; existing members can rejoin | Source in PR; hosted function not deployed |
 
 ## Partial or not yet implemented
 
