@@ -20,6 +20,10 @@ type Meeting = {
 type Message = { id: string; sender_id: string; body: string; created_at: string }
 type Invitee = { id: string; username: string; display_name: string }
 type ActiveMeeting = { id: string; title: string; role: string; roomName: string; meetingCode: string }
+type Poll = { id: string; question: string; options: string[]; status: 'open' | 'closed' | 'draft'; created_at: string }
+type Whiteboard = { id: string; title: string; document: Record<string, unknown>; updated_at: string }
+type BreakoutRoom = { id: string; name: string; status: 'open' | 'closed'; livekit_room_name: string }
+type Webinar = { id: string; capacity: number; registration_required: boolean }
 
 async function callMeetWave<T>(action: string, values: Record<string, unknown> = {}): Promise<T> {
   if (!supabase) throw new Error('MeetWave service configuration is missing.')
@@ -87,6 +91,16 @@ export default function MeetWave({ onClose }: { onClose: () => void }) {
     startMuted: true, startCameraOff: true, noiseSuppression: true, echoCancellation: true, screenShareEnabled: true,
   })
   const [settingsSaving, setSettingsSaving] = useState(false)
+  const [polls, setPolls] = useState<Poll[]>([])
+  const [pollQuestion, setPollQuestion] = useState('')
+  const [pollOptionsDraft, setPollOptionsDraft] = useState('')
+  const [myVotes, setMyVotes] = useState<Record<string, number>>({})
+  const [whiteboards, setWhiteboards] = useState<Whiteboard[]>([])
+  const [breakoutRooms, setBreakoutRooms] = useState<BreakoutRoom[]>([])
+  const [breakoutName, setBreakoutName] = useState('')
+  const [selectedBreakoutParticipant, setSelectedBreakoutParticipant] = useState('')
+  const [webinarId, setWebinarId] = useState('')
+  const [attendance, setAttendance] = useState<Array<Record<string, unknown>>>([])
 
   const refreshMeetings = useCallback(async () => {
     const result = await callMeetWave<{ meetings: Meeting[] }>('list')
@@ -103,6 +117,111 @@ export default function MeetWave({ onClose }: { onClose: () => void }) {
     }).catch(() => { /* Keep safe defaults when settings are unavailable. */ })
     return () => { mounted = false }
   }, [])
+
+  useEffect(() => {
+    if (!activeMeeting) return
+    let mounted = true
+    void Promise.all([
+      callMeetWave<{ polls: Poll[]; myVotes: Array<{ poll_id: string; option_index: number }> }>('list_polls', { meetingId: activeMeeting.id }),
+      callMeetWave<{ whiteboards: Whiteboard[] }>('list_whiteboards', { meetingId: activeMeeting.id }),
+      callMeetWave<{ breakoutRooms: BreakoutRoom[] }>('list_breakout_rooms', { meetingId: activeMeeting.id }),
+    ]).then(([pollResult, whiteboardResult, breakoutResult]) => {
+      if (!mounted) return
+      setPolls(pollResult.polls || [])
+      setMyVotes(Object.fromEntries((pollResult.myVotes || []).map((vote) => [vote.poll_id, vote.option_index])))
+      setWhiteboards(whiteboardResult.whiteboards || [])
+      setBreakoutRooms(breakoutResult.breakoutRooms || [])
+    }).catch((err) => {
+      if (mounted) setError(err instanceof Error ? err.message : 'Could not load meeting collaboration tools.')
+    })
+    if (activeMeeting.role === 'host' || activeMeeting.role === 'co_host') {
+      void callMeetWave<{ attendance: Array<Record<string, unknown>> }>('list_attendance', { meetingId: activeMeeting.id })
+        .then((result) => { if (mounted) setAttendance(result.attendance || []) })
+        .catch(() => { if (mounted) setAttendance([]) })
+    }
+    return () => { mounted = false }
+  }, [activeMeeting?.id, activeMeeting?.role])
+
+  const createPoll = async () => {
+    if (!activeMeeting) return
+    const options = pollOptionsDraft.split(/\\r?\\n/).map((value) => value.trim()).filter(Boolean)
+    try {
+      const result = await callMeetWave<{ poll: Poll }>('create_poll', { meetingId: activeMeeting.id, question: pollQuestion, options })
+      setPolls((current) => [...current, result.poll])
+      setPollQuestion('')
+      setPollOptionsDraft('')
+      setNotice('Poll created.')
+    } catch (err) { setError(err instanceof Error ? err.message : 'Could not create poll.') }
+  }
+
+  const votePoll = async (pollId: string, optionIndex: number) => {
+    try {
+      await callMeetWave('vote_poll', { pollId, optionIndex })
+      setMyVotes((current) => ({ ...current, [pollId]: optionIndex }))
+      setNotice('Your vote was saved.')
+    } catch (err) { setError(err instanceof Error ? err.message : 'Could not save your vote.') }
+  }
+
+  const closePoll = async (pollId: string) => {
+    try {
+      await callMeetWave('close_poll', { pollId })
+      setPolls((current) => current.map((poll) => poll.id === pollId ? { ...poll, status: 'closed' } : poll))
+    } catch (err) { setError(err instanceof Error ? err.message : 'Could not close poll.') }
+  }
+
+  const createWhiteboard = async () => {
+    if (!activeMeeting) return
+    try {
+      const result = await callMeetWave<{ whiteboard: Whiteboard }>('create_whiteboard', { meetingId: activeMeeting.id })
+      setWhiteboards((current) => [...current, result.whiteboard])
+      setNotice('Whiteboard created. Collaborative drawing tools are still being integrated.')
+    } catch (err) { setError(err instanceof Error ? err.message : 'Could not create whiteboard.') }
+  }
+
+  const createBreakoutRoom = async () => {
+    if (!activeMeeting || !breakoutName.trim()) return
+    try {
+      const result = await callMeetWave<{ breakoutRoom: BreakoutRoom }>('create_breakout_room', { meetingId: activeMeeting.id, name: breakoutName })
+      setBreakoutRooms((current) => [...current, result.breakoutRoom])
+      setBreakoutName('')
+      setNotice('Breakout room created. Media-room switching is not enabled yet.')
+    } catch (err) { setError(err instanceof Error ? err.message : 'Could not create breakout room.') }
+  }
+
+  const assignBreakoutParticipant = async (breakoutRoomId: string) => {
+    if (!activeMeeting || !selectedBreakoutParticipant) return
+    try {
+      await callMeetWave('assign_breakout_participants', {
+        meetingId: activeMeeting.id, breakoutRoomId, participantIds: [selectedBreakoutParticipant],
+      })
+      setNotice('Breakout assignment saved. Participant media remains in the main room until SFU room switching is implemented.')
+    } catch (err) { setError(err instanceof Error ? err.message : 'Could not assign breakout participant.') }
+  }
+
+  const createWebinar = async () => {
+    if (!activeMeeting) return
+    try {
+      const result = await callMeetWave<{ webinar: Webinar }>('create_webinar', { meetingId: activeMeeting.id, capacity: 500, registrationRequired: true })
+      setWebinarId(result.webinar.id)
+      setNotice('Webinar registration created. Registration ID: ' + result.webinar.id)
+    } catch (err) { setError(err instanceof Error ? err.message : 'Could not create webinar.') }
+  }
+
+  const registerWebinar = async () => {
+    if (!webinarId.trim()) return
+    try {
+      await callMeetWave('register_webinar', { webinarId: webinarId.trim() })
+      setNotice('Webinar registration confirmed.')
+    } catch (err) { setError(err instanceof Error ? err.message : 'Could not register for webinar.') }
+  }
+
+  const assignCohost = async (participantId: string, role: 'co_host' | 'participant') => {
+    if (!activeMeeting) return
+    try {
+      await callMeetWave('assign_cohost', { meetingId: activeMeeting.id, participantId, role })
+      setNotice(role === 'co_host' ? 'Co-host permissions granted.' : 'Co-host permissions removed.')
+    } catch (err) { setError(err instanceof Error ? err.message : 'Could not update participant role.') }
+  }
 
   const syncParticipants = useCallback((current: Room) => {
     setParticipants([current.localParticipant, ...Array.from(current.remoteParticipants.values())])
