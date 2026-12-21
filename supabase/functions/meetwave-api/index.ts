@@ -82,6 +82,26 @@ async function getMeeting(meetingId: string) {
   if (!data) throw new ApiError(404, "MEETING_NOT_FOUND", "Meeting not found");
   return data;
 }
+async function livekitAdminRequest(method: string, payload: Record<string, unknown>, roomName: string) {
+  if (!LIVEKIT_URL || !LIVEKIT_API_KEY || !LIVEKIT_API_SECRET) return false;
+  const { SignJWT } = await import("npm:jose@5");
+  const adminToken = await new SignJWT({ video: { roomAdmin: true, room: roomName } })
+    .setProtectedHeader({ alg: "HS256", typ: "JWT" })
+    .setIssuer(LIVEKIT_API_KEY).setSubject("meetwave-server").setIssuedAt().setExpirationTime("5m")
+    .sign(new TextEncoder().encode(LIVEKIT_API_SECRET));
+  const apiBase = new URL(LIVEKIT_URL.replace("wss:", "https:").replace("ws:", "http:")).origin;
+  const result = await fetch(apiBase + "/twirp/livekit.RoomService/" + method, {
+    method: "POST",
+    headers: { Authorization: "Bearer " + adminToken, "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+  if (!result.ok) {
+    console.error("livekit_admin_operation_failed", method, result.status);
+    throw new ApiError(502, "MEDIA_PROVIDER_ERROR", "LiveKit could not complete the requested host operation");
+  }
+  return true;
+}
+
 async function createMeeting(input: Record<string, unknown>, subject: string, idem: string | null) {
   const title = requireString(input.title, "title", 160);
   const visibility = input.visibility ?? "private";
@@ -195,6 +215,8 @@ async function dispatch(action: string, input: Record<string, unknown>, subject:
     case "join_meeting": return await joinMeeting(meetingId, subject);
     case "end_meeting": {
       await requireHost(meetingId, subject);
+      const meeting = await getMeeting(meetingId);
+      await livekitAdminRequest("DeleteRoom", { room: meeting.meeting_code }, meeting.meeting_code);
       const { data, error } = await db.from("mw_meetings").update({ status: "ended", ended_at: new Date().toISOString() }).eq("id", meetingId).select("*").single();
       if (error) throw new ApiError(500, "DATABASE_ERROR", "Unable to end meeting");
       await audit(meetingId, subject, "meeting.ended"); return { meeting: data };
@@ -260,6 +282,8 @@ async function dispatch(action: string, input: Record<string, unknown>, subject:
       await requireHost(meetingId, subject);
       const target = requireString(input.userSubject, "userSubject", 255);
       if (target === subject) throw new ApiError(400, "INVALID_TARGET", "Use end meeting or leave meeting for your own session");
+      const meeting = await getMeeting(meetingId);
+      await livekitAdminRequest("RemoveParticipant", { room: meeting.meeting_code, identity: target }, meeting.meeting_code);
       const { error } = await db.from("mw_participants").update({ status: "removed", updated_at: new Date().toISOString() }).eq("meeting_id", meetingId).eq("user_subject", target);
       if (error) throw new ApiError(500, "DATABASE_ERROR", "Unable to remove participant");
       await db.from("mw_meeting_access").delete().eq("meeting_id", meetingId).eq("user_subject", target);
