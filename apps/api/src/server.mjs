@@ -121,12 +121,12 @@ app.post('/api/v1/meetings', async (req, res) => {
         [req.subject, input.title, code, input.visibility, input.scheduledAt ? 'scheduled' : 'active', input.scheduledAt, input.maxParticipants, idempotencyKey],
       );
       await client.query(
-        `INSERT INTO mw_participants (meeting_id, user_subject, role, status)
-         VALUES ($1,$2,'host','joined') ON CONFLICT (meeting_id,user_subject) DO NOTHING`,
+        `INSERT INTO mw_meeting_access (meeting_id, user_subject, role) VALUES ($1,$2,'host') ON CONFLICT (meeting_id,user_subject) DO NOTHING`,
         [result.rows[0].id, req.subject],
       );
       await client.query(
-        `INSERT INTO mw_meeting_access (meeting_id, user_subject, role) VALUES ($1,$2,'host') ON CONFLICT (meeting_id,user_subject) DO NOTHING`,
+        `INSERT INTO mw_participants (meeting_id, user_subject, role, status)
+         VALUES ($1,$2,'host','joined') ON CONFLICT (meeting_id,user_subject) DO NOTHING`,
         [result.rows[0].id, req.subject],
       );
       return result.rows[0];
@@ -178,17 +178,20 @@ app.post('/api/v1/meetings/:meetingId/join', async (req, res) => {
       const meeting = found.rows[0];
       const membership = await client.query('SELECT role,status FROM mw_participants WHERE meeting_id=$1 AND user_subject=$2', [meeting.id, req.subject]);
       if (meeting.status === 'ended' || meeting.status === 'cancelled') { const e = new Error('Meeting is not joinable'); e.status = 409; throw e; }
-      if (meeting.host_subject !== req.subject && !membership.rowCount) { const e = new Error('Invitation or admission is required'); e.status = 403; throw e; }
+      if (meeting.host_subject !== req.subject && (!membership.rowCount || membership.rows[0].status === 'removed')) { const e = new Error('Invitation or admission is required'); e.status = 403; throw e; }
       const count = await client.query("SELECT count(*)::int AS n FROM mw_participants WHERE meeting_id=$1 AND status='joined'", [meeting.id]);
       if (!membership.rowCount && count.rows[0].n >= meeting.max_participants) { const e = new Error('Meeting is full'); e.status = 409; throw e; }
+      if (meeting.host_subject !== req.subject && !membership.rowCount) {
+        await client.query(
+          `INSERT INTO mw_meeting_access (meeting_id,user_subject,role) VALUES ($1,$2,'participant') ON CONFLICT (meeting_id,user_subject) DO NOTHING`,
+          [meeting.id, req.subject],
+        );
+      }
       await client.query(
         `INSERT INTO mw_participants (meeting_id,user_subject,role,status)
          VALUES ($1,$2,'participant','joined')
-         ON CONFLICT (meeting_id,user_subject) DO UPDATE SET status='joined', updated_at=now()`,
-        [meeting.id, req.subject],
-      );
-      await client.query(
-        `INSERT INTO mw_meeting_access (meeting_id,user_subject,role) VALUES ($1,$2,'participant') ON CONFLICT (meeting_id,user_subject) DO UPDATE SET role='participant'`,
+         ON CONFLICT (meeting_id,user_subject) DO UPDATE SET status='joined', updated_at=now()
+         WHERE mw_participants.role='participant'`,
         [meeting.id, req.subject],
       );
       return meeting;
