@@ -183,13 +183,40 @@ async function dispatch(action: string, input: Record<string, unknown>, subject:
   switch (action) {
     case "create_meeting": return { meeting: await createMeeting(input, subject, idem) };
     case "list_meetings": {
-      const own = await db.from("mw_meetings").select("*").eq("host_subject", subject).order("created_at", { ascending: false }).limit(100);
+      // Expire abandoned rooms and missed scheduled sessions; preserve records for audit/history.
+      const now = new Date();
+      const nowIso = now.toISOString();
+      const staleActiveBefore = new Date(now.getTime() - 24 * 60 * 60 * 1000).toISOString();
+      const staleScheduledBefore = new Date(now.getTime() - 2 * 60 * 60 * 1000).toISOString();
+      const [staleActive, staleScheduled] = await Promise.all([
+        db.from("mw_meetings").update({ status: "ended", ended_at: nowIso, updated_at: nowIso })
+          .eq("status", "active").lt("created_at", staleActiveBefore).select("id"),
+        db.from("mw_meetings").update({ status: "cancelled", updated_at: nowIso })
+          .eq("status", "scheduled").not("scheduled_at", "is", null).lt("scheduled_at", staleScheduledBefore).select("id"),
+      ]);
+      if (staleActive.error || staleScheduled.error) throw new ApiError(500, "CLEANUP_FAILED", "Unable to expire stale meetings safely");
+      const staleIds = [...(staleActive.data ?? []), ...(staleScheduled.data ?? [])];
+      if (staleIds.length) {
+        const auditRows = staleIds.map((meeting: any) => ({
+          meeting_id: meeting.id, actor_subject: "system:meetwave-cleanup",
+          event_type: "meeting.auto_expired",
+          details: { reason: "stale_meeting_cleanup", cleanup_at: nowIso },
+        }));
+        const { error: auditError } = await db.from("mw_meeting_audit").insert(auditRows);
+        if (auditError) console.error("stale_meeting_audit_write_failed");
+      }
+      const own = await db.from("mw_meetings").select("*").eq("host_subject", subject)
+        .in("status", ["active", "scheduled"]).order("created_at", { ascending: false }).limit(100);
       const memberships = await db.from("mw_meeting_access").select("meeting_id").eq("user_subject", subject);
       if (own.error || memberships.error) throw new ApiError(500, "DATABASE_ERROR", "Unable to list meetings");
       const ids = (memberships.data ?? []).map((x: any) => x.meeting_id).filter((id: string) => !(own.data ?? []).some((m: any) => m.id === id));
-      const extra = ids.length ? await db.from("mw_meetings").select("*").in("id", ids).order("created_at", { ascending: false }).limit(100) : { data: [], error: null };
+      const extra = ids.length ? await db.from("mw_meetings").select("*").in("id", ids)
+        .in("status", ["active", "scheduled"]).order("created_at", { ascending: false }).limit(100) : { data: [], error: null };
       if (extra.error) throw new ApiError(500, "DATABASE_ERROR", "Unable to list meetings");
-      return { meetings: [...(own.data ?? []), ...(extra.data ?? [])].slice(0, 100) };
+      const visible = [...(own.data ?? []), ...(extra.data ?? [])].filter((meeting: any) =>
+        meeting.status === "active" || meeting.status === "scheduled" && meeting.scheduled_at && new Date(meeting.scheduled_at).getTime() > now.getTime()
+      );
+      return { meetings: visible.slice(0, 100), cleanup: { expiredActive: staleActive.data?.length ?? 0, expiredScheduled: staleScheduled.data?.length ?? 0 } };
     }
     case "get_meeting": {
       const meeting = await getMeeting(meetingId);
