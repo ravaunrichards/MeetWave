@@ -221,6 +221,53 @@ create index if not exists meetwave_recordings_host_created_idx on public.meetwa
 create index if not exists meetwave_attendance_meeting_joined_idx on public.meetwave_attendance(meeting_id, joined_at);
 create index if not exists meetwave_organization_members_user_idx on public.meetwave_organization_members(user_id, organization_id);
 
+create or replace function public.meetwave_register_webinar(p_webinar_id uuid, p_user_id uuid)
+returns uuid
+language plpgsql
+security definer
+set search_path = ''
+as $meetwave_register$
+declare
+  v_webinar public.meetwave_webinars%rowtype;
+  v_count integer;
+  v_registration_id uuid;
+begin
+  if p_user_id is null then
+    raise exception 'Authentication required' using errcode = '28000';
+  end if;
+
+  select * into v_webinar
+  from public.meetwave_webinars w
+  where w.id = p_webinar_id
+  for update;
+
+  if not found then
+    raise exception 'Webinar not found' using errcode = 'P0002';
+  end if;
+
+  select count(*) into v_count
+  from public.meetwave_webinar_registrations r
+  where r.webinar_id = p_webinar_id
+    and r.status = 'registered'
+    and r.user_id <> p_user_id;
+
+  if v_count >= v_webinar.capacity then
+    raise exception 'Webinar registration is full' using errcode = '54000';
+  end if;
+
+  insert into public.meetwave_webinar_registrations(webinar_id, user_id, status)
+  values (p_webinar_id, p_user_id, 'registered')
+  on conflict (webinar_id, user_id)
+  do update set status = 'registered'
+  returning id into v_registration_id;
+
+  return v_registration_id;
+end;
+$meetwave_register$;
+
+revoke all on function public.meetwave_register_webinar(uuid, uuid) from public, anon, authenticated;
+grant execute on function public.meetwave_register_webinar(uuid, uuid) to service_role;
+
 create or replace function public.meetwave_join_meeting(p_meeting_code text, p_user_id uuid)
 returns table (
   meeting_id uuid,
