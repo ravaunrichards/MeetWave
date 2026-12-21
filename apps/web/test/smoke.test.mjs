@@ -2,8 +2,8 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 
-const html = await readFile(new URL("./index.html", import.meta.url), "utf8");
-const app = await readFile(new URL("./app.js", import.meta.url), "utf8");
+const html = await readFile(new URL("../index.html", import.meta.url), "utf8");
+const app = await readFile(new URL("../app.js", import.meta.url), "utf8");
 
 test("web app contains the authenticated dashboard and meeting room surfaces", () => {
   for (const id of ["authView", "appView", "loginForm", "meetingCards", "createDialog", "joinDialog", "roomView", "chatForm", "peopleList", "pollList", "questionList"]) {
