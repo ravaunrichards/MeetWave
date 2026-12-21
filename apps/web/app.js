@@ -112,17 +112,19 @@ async function connectLiveKit(joined) {
 async function refreshRoom() {
   if(!currentMeeting)return;
   try{
-    const [people,messages,polls,questions,hands,waiting]=await Promise.all([
+    const [people,messages,polls,questions,hands,waiting,reactions]=await Promise.all([
       api("list_participants",{meetingId:currentMeeting.id}),api("list_messages",{meetingId:currentMeeting.id}),
       api("list_polls",{meetingId:currentMeeting.id}),api("list_questions",{meetingId:currentMeeting.id}),
       api("list_hands",{meetingId:currentMeeting.id}).catch(()=>({hands:[]})),
-      (currentRole==="host"||currentRole==="co_host")?api("list_waiting_room",{meetingId:currentMeeting.id}).catch(()=>({waiting:[]})):Promise.resolve({waiting:[]})
+      (currentRole==="host"||currentRole==="co_host")?api("list_waiting_room",{meetingId:currentMeeting.id}).catch(()=>({waiting:[]})):Promise.resolve({waiting:[]}),
+      api("list_reactions",{meetingId:currentMeeting.id}).catch(()=>({reactions:[]}))
     ]);
     $("peopleCount").textContent=people.participants.length;
     $("peopleList").innerHTML=people.participants.map(p=>{const self=p.user_subject===session.user.id;const raised=(hands.hands||[]).some(x=>x.user_subject===p.user_subject);const controls=(currentRole==="host"||currentRole==="co_host")&&!self&&p.status!=="removed"?`<button class="text-btn" data-promote="${p.user_subject}">Co-host</button><button class="text-btn" data-remove="${p.user_subject}">Remove</button>`:"";return `<div class="person-row"><div><b>${raised?"✋ ":""}${escapeHtml(self?"You":p.user_subject.slice(0,12))}</b><small>${escapeHtml(p.role)} · ${escapeHtml(p.status)}</small></div><span>${controls}</span></div>`;}).join("") + (waiting.waiting||[]).map(p=>`<div class="person-row waiting-row"><div><b>${escapeHtml(p.user_subject.slice(0,12))}</b><small>Waiting for admission</small></div><span><button class="text-btn" data-admit="${p.user_subject}">Admit</button><button class="text-btn" data-deny="${p.user_subject}">Deny</button></span></div>`).join("");
     $("messages").innerHTML=messages.messages.length?messages.messages.map(m=>`<div class="chat-message"><b>${escapeHtml(m.sender_subject===session.user.id?"You":m.sender_subject.slice(0,12))}</b>${escapeHtml(m.message)}</div>`).join(""):"<p class='empty'>No messages yet.</p>";
     $("messages").scrollTop=$("messages").scrollHeight;
     $("pollList").innerHTML=polls.polls.map(p=>`<div class="poll-card"><b>${escapeHtml(p.question)}</b>${p.options.map((o,i)=>`<button class="poll-option" data-vote="${p.id}" data-option="${i}">${escapeHtml(o)}</button>`).join("")}<small>${escapeHtml(p.status)}</small></div>`).join("")||"<p class='empty'>No polls yet.</p>";
+    $("reactionFeed").innerHTML=(reactions.reactions||[]).slice(0,8).map(r=>`<span title="${escapeHtml(r.user_subject.slice(0,12))}">${escapeHtml(r.reaction)}</span>`).join("");
     $("questionList").innerHTML=questions.questions.map(q=>`<div class="question-row"><b>${escapeHtml(q.anonymous?"Anonymous":q.asker_subject===session.user.id?"You":q.asker_subject.slice(0,12))}</b><p>${escapeHtml(q.question)}</p><button class="text-btn" data-upvote="${q.id}">▲ ${q.upvotes}</button></div>`).join("")||"<p class='empty'>No questions yet.</p>";
   }catch(e){console.warn(e);}
 }
@@ -159,7 +161,7 @@ $("micBtn").addEventListener("click",async()=>{micEnabled=!micEnabled;if(room)aw
 $("camBtn").addEventListener("click",async()=>{cameraEnabled=!cameraEnabled;if(room)await room.localParticipant.setCameraEnabled(cameraEnabled);$("camBtn").classList.toggle("off",!cameraEnabled);$("camBtn").querySelector("small").textContent=cameraEnabled?"Stop video":"Start video";});
 $("shareBtn").addEventListener("click",async()=>{if(!room)return toast("Media is not connected.");try{await room.localParticipant.setScreenShareEnabled(true);}catch(e){toast(e.message);}});
 $("handBtn").addEventListener("click",async()=>{if(!currentMeeting)return;try{handRaised=!handRaised;await api("raise_hand",{meetingId:currentMeeting.id,raised:handRaised});$("handBtn").querySelector("small").textContent=handRaised?"Lower hand":"Raise hand";await refreshRoom();}catch(e){toast(e.message);}});
-$("reactBtn").addEventListener("click",async()=>{if(!currentMeeting)return;const reaction=prompt("Choose a reaction: 👍 👏 ❤️ 😂 😮 🎉 👎","👏");if(!reaction)return;try{await api("send_reaction",{meetingId:currentMeeting.id,reaction});toast("Reaction sent.");}catch(e){toast(e.message);}});
+$("reactBtn").addEventListener("click",async()=>{if(!currentMeeting)return;const reaction=prompt("Choose a reaction: 👍 👏 ❤️ 😂 😮 🎉 👎","👏");if(!reaction)return;try{await api("send_reaction",{meetingId:currentMeeting.id,reaction});toast("Reaction sent.");await refreshRoom();}catch(e){toast(e.message);}});
 $("newPoll").addEventListener("click",async()=>{if(!currentMeeting)return;const question=prompt("Poll question");if(!question)return;const opts=prompt("Enter options separated by commas");if(!opts)return;try{await api("create_poll",{meetingId:currentMeeting.id,question,options:opts.split(",").map(x=>x.trim()),publish:true});await refreshRoom();}catch(e){toast(e.message);}});
 window.addEventListener("popstate",()=>{const id=new URLSearchParams(location.search).get("meeting");if(id)openMeeting(id);});
 await boot();
