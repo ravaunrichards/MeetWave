@@ -11,8 +11,9 @@ test("web app contains the authenticated dashboard and meeting room surfaces", (
   }
 });
 
-test("web app calls the independent MeetWave Edge API", () => {
-  assert.match(app, /phdnmwkyycstykjxocsr\.supabase\.co\/functions\/v1\/meetwave-api/);
+test("web app calls the independent MeetWave Edge API with separate public keys", () => {
+  assert.match(app, /const MEETWAVE_URL = "https:\/\/phdnmwkyycstykjxocsr\.supabase\.co"/);
+  assert.match(app, /functions\/v1\/meetwave-api/);
   assert.match(app, /sb_publishable_GFKf1lypvIpL92Ao-CLj2Q_Y_loD2SV/);
   assert.match(app, /sb_publishable_Arix6Seg3zyPE5cn6Hb0lA_lbh_6sLd/);
 });
