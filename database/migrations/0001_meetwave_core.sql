@@ -53,11 +53,21 @@ CREATE POLICY mw_meeting_access_select ON mw_meeting_access FOR SELECT
 USING (user_subject = current_setting('app.user_subject', true));
 DROP POLICY IF EXISTS mw_meeting_access_insert ON mw_meeting_access;
 CREATE POLICY mw_meeting_access_insert ON mw_meeting_access FOR INSERT
-WITH CHECK (user_subject = current_setting('app.user_subject', true));
-DROP POLICY IF EXISTS mw_meeting_access_update ON mw_meeting_access;
-CREATE POLICY mw_meeting_access_update ON mw_meeting_access FOR UPDATE
-USING (user_subject = current_setting('app.user_subject', true))
-WITH CHECK (user_subject = current_setting('app.user_subject', true));
+WITH CHECK (
+  user_subject = current_setting('app.user_subject', true)
+  AND (
+    (role = 'host' AND EXISTS (
+      SELECT 1 FROM mw_meetings m
+      WHERE m.id = mw_meeting_access.meeting_id
+        AND m.host_subject = current_setting('app.user_subject', true)
+    ))
+    OR (role = 'participant' AND EXISTS (
+      SELECT 1 FROM mw_meetings m
+      WHERE m.id = mw_meeting_access.meeting_id
+        AND m.visibility = 'public'
+    ))
+  )
+);
 
 DROP POLICY IF EXISTS mw_meetings_select ON mw_meetings;
 CREATE POLICY mw_meetings_select ON mw_meetings FOR SELECT
@@ -92,31 +102,21 @@ USING (
 DROP POLICY IF EXISTS mw_participants_insert ON mw_participants;
 CREATE POLICY mw_participants_insert ON mw_participants FOR INSERT
 WITH CHECK (
-  user_subject = current_setting('app.user_subject', true)
-  OR EXISTS (
+  EXISTS (
     SELECT 1 FROM mw_meeting_access a
     WHERE a.meeting_id = mw_participants.meeting_id
       AND a.user_subject = current_setting('app.user_subject', true)
-      AND a.role IN ('host','co_host')
+      AND a.role = mw_participants.role
   )
 );
 DROP POLICY IF EXISTS mw_participants_update ON mw_participants;
 CREATE POLICY mw_participants_update ON mw_participants FOR UPDATE
 USING (
   user_subject = current_setting('app.user_subject', true)
-  OR EXISTS (
-    SELECT 1 FROM mw_meeting_access a
-    WHERE a.meeting_id = mw_participants.meeting_id
-      AND a.user_subject = current_setting('app.user_subject', true)
-      AND a.role IN ('host','co_host')
-  )
+  AND role = 'participant'
 )
 WITH CHECK (
   user_subject = current_setting('app.user_subject', true)
-  OR EXISTS (
-    SELECT 1 FROM mw_meeting_access a
-    WHERE a.meeting_id = mw_participants.meeting_id
-      AND a.user_subject = current_setting('app.user_subject', true)
-      AND a.role IN ('host','co_host')
-  )
+  AND role = 'participant'
+  AND status IN ('joined','left')
 );
