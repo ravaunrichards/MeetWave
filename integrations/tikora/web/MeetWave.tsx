@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState, type PointerEvent } from 'react'
 import { Room, RoomEvent, Track, type Participant } from 'livekit-client'
 import { supabase } from './lib/supabase'
 import { getTikoraAccessToken } from './lib/tikora-auth'
@@ -22,6 +22,7 @@ type Invitee = { id: string; username: string; display_name: string }
 type ActiveMeeting = { id: string; title: string; role: string; roomName: string; meetingCode: string }
 type Poll = { id: string; question: string; options: string[]; status: 'open' | 'closed' | 'draft'; created_at: string }
 type Whiteboard = { id: string; title: string; document: Record<string, unknown>; updated_at: string }
+type WhiteboardStroke = { color: string; width: number; points: Array<{ x: number; y: number }> }
 type BreakoutRoom = { id: string; name: string; status: 'open' | 'closed'; livekit_room_name: string }
 type Webinar = { id: string; capacity: number; registration_required: boolean }
 type Question = { id: string; user_id: string; body: string; status: 'submitted' | 'approved' | 'answered' | 'dismissed'; vote_count: number; created_at: string }
@@ -68,6 +69,116 @@ function ParticipantTile({ participant, local }: { participant: Participant; loc
       <audio ref={audioRef} autoPlay />
       {!videoTrack && <div className="meetwave-avatar">{(participant.name || participant.identity).slice(0, 1).toUpperCase()}</div>}
       <span className="meetwave-participant-name">{participant.name || participant.identity}{local ? ' · You' : ''}</span>
+    </article>
+  )
+}
+
+function WhiteboardCanvas({ board, canEdit, onSave }: {
+  board: Whiteboard
+  canEdit: boolean
+  onSave: (document: Record<string, unknown>) => Promise<void>
+}) {
+  const canvasRef = useRef<HTMLCanvasElement | null>(null)
+  const activeStroke = useRef<WhiteboardStroke | null>(null)
+  const [saving, setSaving] = useState(false)
+  const [color, setColor] = useState('#1d4ed8')
+  const [width, setWidth] = useState(4)
+  const [strokes, setStrokes] = useState<WhiteboardStroke[]>(() =>
+    Array.isArray(board.document.strokes) ? board.document.strokes as WhiteboardStroke[] : []
+  )
+
+  useEffect(() => {
+    const canvas = canvasRef.current
+    const context = canvas?.getContext('2d')
+    if (!canvas || !context) return
+    context.clearRect(0, 0, canvas.width, canvas.height)
+    for (const stroke of strokes) {
+      if (!Array.isArray(stroke.points) || stroke.points.length < 2) continue
+      context.beginPath()
+      context.moveTo(stroke.points[0].x, stroke.points[0].y)
+      for (const point of stroke.points.slice(1)) context.lineTo(point.x, point.y)
+      context.strokeStyle = stroke.color
+      context.lineWidth = stroke.width
+      context.lineCap = 'round'
+      context.lineJoin = 'round'
+      context.stroke()
+    }
+  }, [strokes])
+
+  const pointFrom = (event: PointerEvent<HTMLCanvasElement>) => {
+    const canvas = event.currentTarget
+    const rect = canvas.getBoundingClientRect()
+    return {
+      x: Math.max(0, Math.min(canvas.width, (event.clientX - rect.left) * canvas.width / rect.width)),
+      y: Math.max(0, Math.min(canvas.height, (event.clientY - rect.top) * canvas.height / rect.height)),
+    }
+  }
+
+  const beginStroke = (event: PointerEvent<HTMLCanvasElement>) => {
+    if (!canEdit || saving) return
+    event.currentTarget.setPointerCapture(event.pointerId)
+    activeStroke.current = { color, width, points: [pointFrom(event)] }
+  }
+
+  const continueStroke = (event: PointerEvent<HTMLCanvasElement>) => {
+    const stroke = activeStroke.current
+    const canvas = canvasRef.current
+    const context = canvas?.getContext('2d')
+    if (!stroke || !context) return
+    const point = pointFrom(event)
+    const previous = stroke.points[stroke.points.length - 1]
+    stroke.points.push(point)
+    context.beginPath()
+    context.moveTo(previous.x, previous.y)
+    context.lineTo(point.x, point.y)
+    context.strokeStyle = stroke.color
+    context.lineWidth = stroke.width
+    context.lineCap = 'round'
+    context.lineJoin = 'round'
+    context.stroke()
+  }
+
+  const finishStroke = async () => {
+    const stroke = activeStroke.current
+    activeStroke.current = null
+    if (!stroke || stroke.points.length < 2) return
+    const next = [...strokes, stroke]
+    setStrokes(next)
+    setSaving(true)
+    try { await onSave({ ...board.document, strokes: next, canvas: { width: 1200, height: 700 } }) }
+    finally { setSaving(false) }
+  }
+
+  const changeStrokes = async (next: WhiteboardStroke[]) => {
+    setStrokes(next)
+    setSaving(true)
+    try { await onSave({ ...board.document, strokes: next, canvas: { width: 1200, height: 700 } }) }
+    finally { setSaving(false) }
+  }
+
+  return (
+    <article className="meetwave-tool-card meetwave-whiteboard-card">
+      <div className="meetwave-whiteboard-heading">
+        <strong>{board.title}</strong><small>{saving ? 'Saving…' : 'Saved collaborative board'}</small>
+      </div>
+      {canEdit && <div className="meetwave-whiteboard-tools">
+        <label>Pen colour <input aria-label="Pen colour" type="color" value={color} onChange={(event) => setColor(event.target.value)} /></label>
+        <label>Pen size <input aria-label="Pen size" type="range" min="1" max="18" value={width} onChange={(event) => setWidth(Number(event.target.value))} /></label>
+        <button disabled={saving || !strokes.length} onClick={() => void changeStrokes(strokes.slice(0, -1))}>Undo</button>
+        <button disabled={saving || !strokes.length} onClick={() => void changeStrokes([])}>Clear</button>
+      </div>}
+      <canvas
+        ref={canvasRef}
+        width={1200}
+        height={700}
+        className={canEdit ? 'meetwave-whiteboard-canvas is-editable' : 'meetwave-whiteboard-canvas'}
+        aria-label={board.title + ' whiteboard'}
+        onPointerDown={beginStroke}
+        onPointerMove={continueStroke}
+        onPointerUp={() => void finishStroke()}
+        onPointerCancel={() => void finishStroke()}
+      />
+      {!canEdit && <small>View only · a host, co-host or presenter can edit this board.</small>}
     </article>
   )
 }
@@ -272,12 +383,20 @@ export default function MeetWave({ onClose }: { onClose: () => void }) {
     } catch (err) { setError(err instanceof Error ? err.message : 'Could not close poll.') }
   }
 
+  const saveWhiteboard = async (whiteboardId: string, document: Record<string, unknown>) => {
+    if (!activeMeeting) return
+    const result = await callMeetWave<{ whiteboard: Whiteboard }>('update_whiteboard', {
+      meetingId: activeMeeting.id, whiteboardId, document,
+    })
+    setWhiteboards((current) => current.map((board) => board.id === whiteboardId ? result.whiteboard : board))
+  }
+
   const createWhiteboard = async () => {
     if (!activeMeeting) return
     try {
       const result = await callMeetWave<{ whiteboard: Whiteboard }>('create_whiteboard', { meetingId: activeMeeting.id })
       setWhiteboards((current) => [...current, result.whiteboard])
-      setNotice('Whiteboard created. Collaborative drawing tools are still being integrated.')
+      setNotice('Whiteboard created. You can now draw and save collaborative strokes.')
     } catch (err) { setError(err instanceof Error ? err.message : 'Could not create whiteboard.') }
   }
 
@@ -742,7 +861,12 @@ export default function MeetWave({ onClose }: { onClose: () => void }) {
               <div className="meetwave-tool-divider" />
               <h2>Whiteboards</h2>
               {(activeMeeting?.role === 'host' || activeMeeting?.role === 'co_host' || activeMeeting?.role === 'presenter') && <button onClick={() => void createWhiteboard()}>Create whiteboard</button>}
-              {whiteboards.map((board) => <p key={board.id}>{board.title} · saved board</p>)}
+              {whiteboards.map((board) => <WhiteboardCanvas
+                key={board.id}
+                board={board}
+                canEdit={activeMeeting?.role === 'host' || activeMeeting?.role === 'co_host' || activeMeeting?.role === 'presenter'}
+                onSave={(document) => saveWhiteboard(board.id, document)}
+              />)}
 
               <div className="meetwave-tool-divider" />
               <h2>Breakout rooms</h2>
