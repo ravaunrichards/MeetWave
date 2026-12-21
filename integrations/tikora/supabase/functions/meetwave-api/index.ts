@@ -173,12 +173,16 @@ Deno.serve(async (request: Request) => {
         .gt('expires_at', new Date().toISOString()).maybeSingle()
       if (!invitation) return json({ error: 'A valid invitation is required to join this private meeting.' }, 403)
     }
+    const { data: existingMember } = await admin.from('meetwave_participants').select('status')
+      .eq('meeting_id', preMeeting.id).eq('user_id', userId).maybeSingle()
+    if (existingMember && ['removed', 'blocked'].includes(existingMember.status)) {
+      return json({ error: 'You are not allowed to rejoin this meeting.' }, 403)
+    }
+    if (preMeeting.settings?.meeting_locked === true && preMeeting.host_id !== userId &&
+        (!existingMember || !['invited', 'joined', 'left'].includes(existingMember.status))) {
+      return json({ error: 'This meeting is locked and is not accepting new participants.' }, 403)
+    }
     if (preMeeting.settings?.waiting_room_enabled === true && preMeeting.host_id !== userId) {
-      const { data: existingMember } = await admin.from('meetwave_participants').select('status')
-        .eq('meeting_id', preMeeting.id).eq('user_id', userId).maybeSingle()
-      if (existingMember && ['removed', 'blocked'].includes(existingMember.status)) {
-        return json({ error: 'You are not allowed to rejoin this meeting.' }, 403)
-      }
       const { data: queueEntry } = await admin.from('meetwave_waiting_room').select('status')
         .eq('meeting_id', preMeeting.id).eq('user_id', userId).maybeSingle()
       if (queueEntry?.status === 'denied') return json({ error: 'The host denied your meeting admission.' }, 403)
@@ -868,6 +872,39 @@ Deno.serve(async (request: Request) => {
     }).select('id,reaction,created_at,user_id').single()
     if (error) return json({ error: 'Could not send reaction.' }, 500)
     return json({ reaction: data })
+  }
+
+  if (action === 'set_meeting_lock') {
+    const meetingId = typeof body.meetingId === 'string' ? body.meetingId : ''
+    if (!/^[0-9a-f-]{36}$/i.test(meetingId) || typeof body.locked !== 'boolean') {
+      return json({ error: 'Meeting ID and lock state are required.' }, 400)
+    }
+    const { data: meeting } = await admin.from('meetwave_meetings').select('host_id,settings')
+      .eq('id', meetingId).maybeSingle()
+    if (!meeting || meeting.host_id !== userId) return json({ error: 'Only the meeting host can lock or unlock the meeting.' }, 403)
+    const settings = meeting.settings && typeof meeting.settings === 'object' ? meeting.settings : {}
+    const nextSettings = { ...settings, meeting_locked: body.locked }
+    const { error } = await admin.from('meetwave_meetings').update({
+      settings: nextSettings, updated_at: new Date().toISOString(),
+    }).eq('id', meetingId)
+    if (error) return json({ error: 'Could not update meeting lock.' }, 500)
+    await admin.from('meetwave_audit_logs').insert({
+      meeting_id: meetingId, actor_id: userId, action: body.locked ? 'meeting.locked' : 'meeting.unlocked',
+    })
+    return json({ locked: body.locked })
+  }
+
+  if (action === 'get_meeting_lock') {
+    const meetingId = typeof body.meetingId === 'string' ? body.meetingId : ''
+    if (!/^[0-9a-f-]{36}$/i.test(meetingId)) return json({ error: 'Valid meeting ID required.' }, 400)
+    const { data: meeting } = await admin.from('meetwave_meetings').select('host_id,settings')
+      .eq('id', meetingId).maybeSingle()
+    const { data: actor } = await admin.from('meetwave_participants').select('role,status')
+      .eq('meeting_id', meetingId).eq('user_id', userId).eq('status', 'joined').maybeSingle()
+    if (!meeting || (meeting.host_id !== userId && actor?.role !== 'co_host')) {
+      return json({ error: 'Only the host or co-host can view meeting lock status.' }, 403)
+    }
+    return json({ locked: meeting.settings?.meeting_locked === true })
   }
 
   if (action === 'set_waiting_room') {
