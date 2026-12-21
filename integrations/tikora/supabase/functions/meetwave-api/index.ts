@@ -1,10 +1,14 @@
 import { createClient } from 'npm:@supabase/supabase-js@2.120.1'
 import { AccessToken, RoomServiceClient } from 'npm:livekit-server-sdk@2.21.0'
 
+const allowedOrigin = (Deno.env.get('MEETWAVE_ALLOWED_ORIGIN') ?? '').trim()
 const corsHeaders = {
-  'Access-Control-Allow-Origin': '*',
+  // Fail closed until the exact Tikora/MeetWave browser origin is configured.
+  'Access-Control-Allow-Origin': allowedOrigin || 'null',
   'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
   'Access-Control-Allow-Methods': 'POST, OPTIONS',
+  'Access-Control-Max-Age': '600',
+  'Vary': 'Origin',
 }
 
 function json(body: Record<string, unknown>, status = 200) {
@@ -48,6 +52,10 @@ function errorMessage(error: unknown): string {
 Deno.serve(async (request: Request) => {
   if (request.method === 'OPTIONS') return new Response('ok', { headers: corsHeaders })
   if (request.method !== 'POST') return json({ error: 'Method not allowed' }, 405)
+  const requestOrigin = request.headers.get('Origin')
+  if (requestOrigin && (!allowedOrigin || requestOrigin !== allowedOrigin)) {
+    return json({ error: 'MeetWave origin is not allowed. Configure the exact browser origin.' }, 403)
+  }
 
   const authorization = request.headers.get('Authorization') ?? ''
   if (!authorization.startsWith('Bearer ')) return json({ error: 'Authorization required' }, 401)
@@ -414,6 +422,275 @@ Deno.serve(async (request: Request) => {
     }, { onConflict: 'user_id' })
     if (error) return json({ error: 'Could not save MeetWave settings.' }, 500)
     return json({ preferences })
+  }
+
+  if (action === 'assign_cohost') {
+    const meetingId = typeof body.meetingId === 'string' ? body.meetingId : ''
+    const participantUserId = typeof body.participantId === 'string' ? body.participantId : ''
+    const role = body.role === 'co_host' ? 'co_host' : body.role === 'participant' ? 'participant' : ''
+    if (!/^[0-9a-f-]{36}$/i.test(meetingId) || !/^[0-9a-f-]{36}$/i.test(participantUserId) || !role) {
+      return json({ error: 'Valid meeting, participant and role are required.' }, 400)
+    }
+    const { data: meeting } = await admin.from('meetwave_meetings').select('id,host_id').eq('id', meetingId).maybeSingle()
+    if (!meeting || meeting.host_id !== userId) return json({ error: 'Only the meeting host can manage co-host roles.' }, 403)
+    if (participantUserId === userId) return json({ error: 'The host already has host permissions.' }, 400)
+    const { data: target, error: targetError } = await admin.from('meetwave_participants')
+      .select('id,role,status').eq('meeting_id', meetingId).eq('user_id', participantUserId).maybeSingle()
+    if (targetError || !target || target.role === 'host' || !['joined', 'invited'].includes(target.status)) {
+      return json({ error: 'Eligible meeting participant was not found.' }, 404)
+    }
+    const { error } = await admin.from('meetwave_participants').update({ role, updated_at: new Date().toISOString() }).eq('id', target.id)
+    if (error) return json({ error: 'Could not update participant role.' }, 500)
+    await admin.from('meetwave_audit_logs').insert({ meeting_id: meetingId, actor_id: userId, action: role === 'co_host' ? 'participant.promoted_to_cohost' : 'participant.demoted_from_cohost', metadata: { participant_id: participantUserId } })
+    return json({ success: true, role })
+  }
+
+  if (action === 'create_poll') {
+    const meetingId = typeof body.meetingId === 'string' ? body.meetingId : ''
+    const question = typeof body.question === 'string' ? body.question.trim() : ''
+    const options = Array.isArray(body.options) ? body.options.map((item) => typeof item === 'string' ? item.trim() : '') : []
+    if (!/^[0-9a-f-]{36}$/i.test(meetingId) || question.length < 1 || question.length > 1000 ||
+        options.length < 2 || options.length > 20 || options.some((item) => !item || item.length > 200) ||
+        new Set(options.map((item) => item.toLocaleLowerCase())).size !== options.length) {
+      return json({ error: 'Provide a meeting, a question and 2–20 unique options of up to 200 characters.' }, 400)
+    }
+    const { data: meeting } = await admin.from('meetwave_meetings').select('id,host_id').eq('id', meetingId).maybeSingle()
+    const { data: actor } = await admin.from('meetwave_participants').select('role,status')
+      .eq('meeting_id', meetingId).eq('user_id', userId).eq('status', 'joined').maybeSingle()
+    if (!meeting || (meeting.host_id !== userId && !['co_host', 'presenter'].includes(actor?.role ?? ''))) {
+      return json({ error: 'Only the host, co-host or presenter can create a poll.' }, 403)
+    }
+    const { data, error } = await admin.from('meetwave_polls').insert({
+      meeting_id: meetingId, creator_id: userId, question, options, status: 'open',
+    }).select('id,meeting_id,creator_id,question,options,status,created_at').single()
+    if (error) return json({ error: 'Could not create the poll.' }, 500)
+    await admin.from('meetwave_audit_logs').insert({ meeting_id: meetingId, actor_id: userId, action: 'poll.created', metadata: { poll_id: data.id } })
+    return json({ poll: data })
+  }
+
+  if (action === 'list_polls') {
+    const meetingId = typeof body.meetingId === 'string' ? body.meetingId : ''
+    if (!/^[0-9a-f-]{36}$/i.test(meetingId)) return json({ error: 'Valid meeting ID required.' }, 400)
+    const { data: member } = await admin.from('meetwave_participants').select('id')
+      .eq('meeting_id', meetingId).eq('user_id', userId).in('status', ['joined', 'left']).maybeSingle()
+    if (!member) return json({ error: 'Meeting membership is required to view polls.' }, 403)
+    const { data, error } = await admin.from('meetwave_polls')
+      .select('id,question,options,status,created_at,closed_at,creator_id')
+      .eq('meeting_id', meetingId).order('created_at', { ascending: true }).limit(100)
+    if (error) return json({ error: 'Could not load meeting polls.' }, 500)
+    const ids = (data ?? []).map((poll) => poll.id)
+    let votes: Record<string, unknown>[] = []
+    if (ids.length) {
+      const result = await admin.from('meetwave_poll_responses').select('poll_id,option_index').eq('user_id', userId).in('poll_id', ids)
+      if (result.error) return json({ error: 'Could not load your poll responses.' }, 500)
+      votes = (result.data ?? []) as Record<string, unknown>[]
+    }
+    return json({ polls: data ?? [], myVotes: votes })
+  }
+
+  if (action === 'vote_poll') {
+    const pollId = typeof body.pollId === 'string' ? body.pollId : ''
+    const optionIndex = Number(body.optionIndex)
+    if (!/^[0-9a-f-]{36}$/i.test(pollId) || !Number.isInteger(optionIndex) || optionIndex < 0) {
+      return json({ error: 'Valid poll ID and option index required.' }, 400)
+    }
+    const { data: poll } = await admin.from('meetwave_polls').select('id,meeting_id,options,status').eq('id', pollId).maybeSingle()
+    if (!poll || poll.status !== 'open' || !Array.isArray(poll.options) || optionIndex >= poll.options.length) {
+      return json({ error: 'Poll is closed or the selected option is invalid.' }, 409)
+    }
+    const { data: member } = await admin.from('meetwave_participants').select('id')
+      .eq('meeting_id', poll.meeting_id).eq('user_id', userId).eq('status', 'joined').maybeSingle()
+    if (!member) return json({ error: 'Join the meeting before voting.' }, 403)
+    const { error } = await admin.from('meetwave_poll_responses').upsert({
+      poll_id: pollId, user_id: userId, option_index: optionIndex,
+    }, { onConflict: 'poll_id,user_id' })
+    if (error) return json({ error: 'Could not save your poll response.' }, 500)
+    return json({ success: true })
+  }
+
+  if (action === 'close_poll') {
+    const pollId = typeof body.pollId === 'string' ? body.pollId : ''
+    if (!/^[0-9a-f-]{36}$/i.test(pollId)) return json({ error: 'Valid poll ID required.' }, 400)
+    const { data: poll } = await admin.from('meetwave_polls').select('id,meeting_id').eq('id', pollId).maybeSingle()
+    if (!poll) return json({ error: 'Poll not found.' }, 404)
+    const { data: meeting } = await admin.from('meetwave_meetings').select('host_id').eq('id', poll.meeting_id).maybeSingle()
+    const { data: actor } = await admin.from('meetwave_participants').select('role')
+      .eq('meeting_id', poll.meeting_id).eq('user_id', userId).eq('status', 'joined').maybeSingle()
+    if (meeting?.host_id !== userId && !['co_host', 'presenter'].includes(actor?.role ?? '')) {
+      return json({ error: 'Only the host, co-host or presenter can close this poll.' }, 403)
+    }
+    const { error } = await admin.from('meetwave_polls').update({ status: 'closed', closed_at: new Date().toISOString() }).eq('id', pollId)
+    if (error) return json({ error: 'Could not close the poll.' }, 500)
+    return json({ success: true })
+  }
+
+  if (action === 'create_whiteboard' || action === 'list_whiteboards') {
+    const meetingId = typeof body.meetingId === 'string' ? body.meetingId : ''
+    if (!/^[0-9a-f-]{36}$/i.test(meetingId)) return json({ error: 'Valid meeting ID required.' }, 400)
+    const { data: meeting } = await admin.from('meetwave_meetings').select('host_id').eq('id', meetingId).maybeSingle()
+    const { data: actor } = await admin.from('meetwave_participants').select('role,status')
+      .eq('meeting_id', meetingId).eq('user_id', userId).in('status', ['joined', 'left']).maybeSingle()
+    if (!meeting || (meeting.host_id !== userId && !actor)) return json({ error: 'Meeting membership is required.' }, 403)
+    if (action === 'list_whiteboards') {
+      const { data, error } = await admin.from('meetwave_whiteboards')
+        .select('id,title,owner_id,document,updated_at,created_at').eq('meeting_id', meetingId)
+        .order('created_at', { ascending: true }).limit(50)
+      if (error) return json({ error: 'Could not load meeting whiteboards.' }, 500)
+      return json({ whiteboards: data ?? [] })
+    }
+    if (meeting.host_id !== userId && !['co_host', 'presenter'].includes(actor?.role ?? '')) {
+      return json({ error: 'Only the host, co-host or presenter can create a whiteboard.' }, 403)
+    }
+    const title = typeof body.title === 'string' ? body.title.trim().slice(0, 120) : 'Meeting whiteboard'
+    const { data, error } = await admin.from('meetwave_whiteboards').insert({
+      meeting_id: meetingId, owner_id: userId, title: title || 'Meeting whiteboard', document: {},
+    }).select('id,title,owner_id,document,updated_at,created_at').single()
+    if (error) return json({ error: 'Could not create the whiteboard.' }, 500)
+    return json({ whiteboard: data })
+  }
+
+  if (action === 'update_whiteboard') {
+    const meetingId = typeof body.meetingId === 'string' ? body.meetingId : ''
+    const whiteboardId = typeof body.whiteboardId === 'string' ? body.whiteboardId : ''
+    const document = body.document
+    if (!/^[0-9a-f-]{36}$/i.test(meetingId) || !/^[0-9a-f-]{36}$/i.test(whiteboardId) ||
+        !document || typeof document !== 'object' || Array.isArray(document) ||
+        new TextEncoder().encode(JSON.stringify(document)).length > 200_000) {
+      return json({ error: 'Provide a valid whiteboard and a JSON document smaller than 200 KB.' }, 400)
+    }
+    const { data: meeting } = await admin.from('meetwave_meetings').select('host_id').eq('id', meetingId).maybeSingle()
+    const { data: actor } = await admin.from('meetwave_participants').select('role,status')
+      .eq('meeting_id', meetingId).eq('user_id', userId).eq('status', 'joined').maybeSingle()
+    if (!meeting || (meeting.host_id !== userId && !['co_host', 'presenter'].includes(actor?.role ?? ''))) {
+      return json({ error: 'Only the host, co-host or presenter can edit the whiteboard.' }, 403)
+    }
+    const { data, error } = await admin.from('meetwave_whiteboards').update({
+      document, updated_at: new Date().toISOString(),
+    }).eq('id', whiteboardId).eq('meeting_id', meetingId)
+      .select('id,title,document,updated_at').maybeSingle()
+    if (error || !data) return json({ error: 'Could not update the whiteboard.' }, 500)
+    return json({ whiteboard: data })
+  }
+
+  if (action === 'create_breakout_room' || action === 'list_breakout_rooms') {
+    const meetingId = typeof body.meetingId === 'string' ? body.meetingId : ''
+    if (!/^[0-9a-f-]{36}$/i.test(meetingId)) return json({ error: 'Valid meeting ID required.' }, 400)
+    const { data: meeting } = await admin.from('meetwave_meetings').select('host_id').eq('id', meetingId).maybeSingle()
+    const { data: actor } = await admin.from('meetwave_participants').select('role,status')
+      .eq('meeting_id', meetingId).eq('user_id', userId).in('status', ['joined', 'left']).maybeSingle()
+    if (!meeting || (meeting.host_id !== userId && !actor)) return json({ error: 'Meeting membership is required.' }, 403)
+    if (action === 'list_breakout_rooms') {
+      const { data, error } = await admin.from('meetwave_breakout_rooms')
+        .select('id,name,status,livekit_room_name,created_at,meetwave_breakout_assignments(participant_id)')
+        .eq('meeting_id', meetingId).order('created_at', { ascending: true }).limit(50)
+      if (error) return json({ error: 'Could not load breakout room assignments.' }, 500)
+      return json({ breakoutRooms: data ?? [] })
+    }
+    if (meeting.host_id !== userId && !['co_host'].includes(actor?.role ?? '')) {
+      return json({ error: 'Only the host or a co-host can create breakout rooms.' }, 403)
+    }
+    const name = typeof body.name === 'string' ? body.name.trim() : ''
+    if (!name || name.length > 100) return json({ error: 'Breakout room name must contain 1–100 characters.' }, 400)
+    const roomId = crypto.randomUUID()
+    const { data, error } = await admin.from('meetwave_breakout_rooms').insert({
+      meeting_id: meetingId, name, livekit_room_name: 'meetwave-breakout-' + roomId.replaceAll('-', ''),
+    }).select('id,name,status,livekit_room_name,created_at').single()
+    if (error) return json({ error: 'Could not create the breakout room.' }, 500)
+    return json({ breakoutRoom: data })
+  }
+
+  if (action === 'assign_breakout_participants') {
+    const meetingId = typeof body.meetingId === 'string' ? body.meetingId : ''
+    const breakoutRoomId = typeof body.breakoutRoomId === 'string' ? body.breakoutRoomId : ''
+    const participantIds = Array.isArray(body.participantIds) ? [...new Set(body.participantIds.filter((id): id is string => typeof id === 'string'))] : []
+    if (!/^[0-9a-f-]{36}$/i.test(meetingId) || !/^[0-9a-f-]{36}$/i.test(breakoutRoomId) ||
+        participantIds.length < 1 || participantIds.length > 100 || participantIds.some((id) => !/^[0-9a-f-]{36}$/i.test(id))) {
+      return json({ error: 'Provide a meeting, breakout room and 1–100 valid participant IDs.' }, 400)
+    }
+    const { data: meeting } = await admin.from('meetwave_meetings').select('host_id').eq('id', meetingId).maybeSingle()
+    const { data: actor } = await admin.from('meetwave_participants').select('role')
+      .eq('meeting_id', meetingId).eq('user_id', userId).eq('status', 'joined').maybeSingle()
+    if (!meeting || (meeting.host_id !== userId && actor?.role !== 'co_host')) return json({ error: 'Only the host or co-host can assign breakout rooms.' }, 403)
+    const { data: breakout } = await admin.from('meetwave_breakout_rooms').select('id')
+      .eq('id', breakoutRoomId).eq('meeting_id', meetingId).eq('status', 'open').maybeSingle()
+    if (!breakout) return json({ error: 'Open breakout room not found.' }, 404)
+    const { data: participants } = await admin.from('meetwave_participants').select('id,user_id')
+      .eq('meeting_id', meetingId).in('user_id', participantIds).eq('status', 'joined')
+    if ((participants ?? []).length !== participantIds.length) return json({ error: 'Every assigned account must be an active meeting participant.' }, 400)
+    const participantRecordIds = (participants ?? []).map((participant) => participant.id)
+    const { error: clearError } = await admin.from('meetwave_breakout_assignments').delete().in('participant_id', participantRecordIds)
+    if (clearError) return json({ error: 'Could not clear previous breakout assignments.' }, 500)
+    const assignments = participantRecordIds.map((participantId) => ({ breakout_room_id: breakoutRoomId, participant_id: participantId }))
+    const { error } = await admin.from('meetwave_breakout_assignments').insert(assignments)
+    if (error) return json({ error: 'Could not save breakout assignments.' }, 500)
+    return json({ assigned: assignments.length })
+  }
+
+  if (action === 'close_breakout_room') {
+    const meetingId = typeof body.meetingId === 'string' ? body.meetingId : ''
+    const breakoutRoomId = typeof body.breakoutRoomId === 'string' ? body.breakoutRoomId : ''
+    if (!/^[0-9a-f-]{36}$/i.test(meetingId) || !/^[0-9a-f-]{36}$/i.test(breakoutRoomId)) return json({ error: 'Valid meeting and breakout room IDs required.' }, 400)
+    const { data: meeting } = await admin.from('meetwave_meetings').select('host_id').eq('id', meetingId).maybeSingle()
+    const { data: actor } = await admin.from('meetwave_participants').select('role')
+      .eq('meeting_id', meetingId).eq('user_id', userId).eq('status', 'joined').maybeSingle()
+    if (!meeting || (meeting.host_id !== userId && actor?.role !== 'co_host')) return json({ error: 'Only the host or co-host can close breakout rooms.' }, 403)
+    const { error } = await admin.from('meetwave_breakout_rooms').update({ status: 'closed' })
+      .eq('id', breakoutRoomId).eq('meeting_id', meetingId)
+    if (error) return json({ error: 'Could not close breakout room.' }, 500)
+    return json({ success: true })
+  }
+
+  if (action === 'create_webinar') {
+    const meetingId = typeof body.meetingId === 'string' ? body.meetingId : ''
+    const capacity = Number.isInteger(body.capacity) ? Number(body.capacity) : 500
+    const registrationRequired = body.registrationRequired !== false
+    if (!/^[0-9a-f-]{36}$/i.test(meetingId) || capacity < 2 || capacity > 10000) return json({ error: 'Valid meeting and webinar capacity between 2 and 10,000 required.' }, 400)
+    const { data: meeting } = await admin.from('meetwave_meetings').select('id,host_id').eq('id', meetingId).maybeSingle()
+    if (!meeting || meeting.host_id !== userId) return json({ error: 'Only the meeting host can create a webinar.' }, 403)
+    const { data, error } = await admin.from('meetwave_webinars').insert({
+      meeting_id: meetingId, organizer_id: userId, registration_required: registrationRequired, capacity,
+    }).select('id,meeting_id,organizer_id,registration_required,capacity,created_at').single()
+    if (error) return json({ error: 'Could not create the webinar.' }, 500)
+    return json({ webinar: data })
+  }
+
+  if (action === 'register_webinar') {
+    const webinarId = typeof body.webinarId === 'string' ? body.webinarId : ''
+    if (!/^[0-9a-f-]{36}$/i.test(webinarId)) return json({ error: 'Valid webinar ID required.' }, 400)
+    const { data: webinar } = await admin.from('meetwave_webinars').select('id,meeting_id,capacity').eq('id', webinarId).maybeSingle()
+    if (!webinar) return json({ error: 'Webinar not found.' }, 404)
+    const { data: meeting } = await admin.from('meetwave_meetings').select('id,host_id,visibility,status').eq('id', webinar.meeting_id).maybeSingle()
+    if (!meeting || ['ended', 'cancelled'].includes(meeting.status)) return json({ error: 'Webinar is no longer available.' }, 409)
+    if (meeting.visibility === 'private' && meeting.host_id !== userId) {
+      const { data: invitation } = await admin.from('meetwave_invitations').select('id')
+        .eq('meeting_id', meeting.id).eq('invitee_id', userId).eq('status', 'pending')
+        .gt('expires_at', new Date().toISOString()).maybeSingle()
+      if (!invitation) return json({ error: 'A valid invitation is required to register for this private webinar.' }, 403)
+    }
+    const { data: registrationId, error } = await admin.rpc('meetwave_register_webinar', {
+      p_webinar_id: webinarId, p_user_id: userId,
+    })
+    if (error || !registrationId) {
+      const isFull = /registration is full/i.test(error?.message ?? '')
+      return json({ error: isFull ? 'Webinar registration is full.' : 'Could not register for the webinar.' }, isFull ? 409 : 500)
+    }
+    const { data } = await admin.from('meetwave_webinar_registrations')
+      .select('id,status,created_at').eq('id', registrationId).single()
+    return json({ registration: data })
+  }
+
+  if (action === 'list_attendance') {
+    const meetingId = typeof body.meetingId === 'string' ? body.meetingId : ''
+    if (!/^[0-9a-f-]{36}$/i.test(meetingId)) return json({ error: 'Valid meeting ID required.' }, 400)
+    const { data: meeting } = await admin.from('meetwave_meetings').select('host_id').eq('id', meetingId).maybeSingle()
+    const { data: actor } = await admin.from('meetwave_participants').select('role')
+      .eq('meeting_id', meetingId).eq('user_id', userId).eq('status', 'joined').maybeSingle()
+    if (!meeting || (meeting.host_id !== userId && actor?.role !== 'co_host')) return json({ error: 'Only the host or co-host can view attendance.' }, 403)
+    const { data, error } = await admin.from('meetwave_attendance')
+      .select('id,participant_id,joined_at,left_at,duration_seconds,meetwave_participants(user_id,role)')
+      .eq('meeting_id', meetingId).order('joined_at', { ascending: true }).limit(1000)
+    if (error) return json({ error: 'Could not load attendance records.' }, 500)
+    return json({ attendance: data ?? [] })
   }
 
   return json({ error: 'Unsupported MeetWave action.' }, 400)
