@@ -1,13 +1,34 @@
-# MeetWave Edge Function deployment configuration
+# MeetWave Edge Function deployment record
 
-The function requires the standard Supabase Edge Function environment values for its connected project:
-- `SUPABASE_URL`
-- `SUPABASE_ANON_KEY`
-- `SUPABASE_SERVICE_ROLE_KEY` (server-side only)
+Function: `meetwave-api`  
+Project: `phdnmwkyycstykjxocsr`  
+Status at last verification: `ACTIVE`, version 5  
+Gateway JWT verification: disabled for this function because it accepts Tikora-issued tokens and performs its own Tikora Auth verification.
 
-It also requires an exact browser origin:
-- `MEETWAVE_ALLOWED_ORIGIN` — one HTTPS origin, no path and no wildcard.
+## Authentication
 
-The LiveKit server values are the existing provider configuration and are intentionally not changed by this work. Do not paste them into GitHub, frontend environment variables, CI logs or this repository.
+The function requires a bearer token. It calls the Tikora Auth `/auth/v1/user` endpoint with the Tikora public publishable key and the supplied access token. It derives the subject from the verified user response. It never trusts a client-supplied subject.
 
-Deploy the function only after its database migration has been reviewed and applied to the intended non-production environment. Production rollout requires migration reconciliation, verified backup/rollback and real authenticated integration tests.
+The MeetWave Supabase project injects its own `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY`; the latter remains server-side. The function performs explicit meeting membership and role checks for each action.
+
+## CORS
+
+Allowed browser origins currently include:
+- `https://meetwave-web.onrender.com`
+- `http://localhost:5173`
+- `http://localhost:3000`
+
+A custom domain must be added explicitly in the function source and redeployed.
+
+## LiveKit
+
+Optional server-side secrets:
+- `LIVEKIT_URL`
+- `LIVEKIT_API_KEY`
+- `LIVEKIT_API_SECRET`
+
+They are not configured in this project yet. Media join fails closed with `MEDIA_NOT_CONFIGURED`; no fake values are used. Configure all three in the MeetWave Supabase Edge Function secret store only after verifying they belong to the same LiveKit project.
+
+## Release gates
+
+Real authenticated multi-user API tests, LiveKit media tests, mobile/browser permission tests, load tests, signed webhook delivery, rate limiting and production backup/restore acceptance remain outstanding. The Edge Function deployment alone is not production acceptance.
