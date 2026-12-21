@@ -20,10 +20,10 @@ This matrix distinguishes implemented source, CI-verified behavior, partial foun
 | Q&A | Submit, list, vote, moderate and Realtime refresh | Source in PR; hosted migration/function not deployed |
 | Hand raising | Participant state, host/co-host queue and Realtime updates | Source in PR; hosted migration/function not deployed |
 | Reactions | Constrained reaction vocabulary, API rate limit and Realtime feed | Source in PR; hosted migration/function not deployed |
+| Waiting room | Host toggle, participant queue, admit/deny, membership checks and Realtime queue refresh | Source in PR; hosted migration/function not deployed |
 
 ## Partial or not yet implemented
 
-- Waiting room admission/denial flow and lobby UI.
 - Host/co-host moderation: mute all, request unmute, disable participant camera, remove/restrict, lock meeting, prevent re-entry, moderator handoff.
 - True breakout room media routing, countdown, broadcast message and return-to-main-room controls.
 - Whiteboard drawing tools, shapes, text, laser pointer, multi-user cursors and export.
