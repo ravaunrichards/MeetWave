@@ -8,6 +8,7 @@ const API_URL = MEETWAVE_URL + "/functions/v1/meetwave-api";
 const auth = createClient(TIKORA_URL, TIKORA_KEY, { auth: { persistSession: true, autoRefreshToken: true } });
 const parentOrigin = new URLSearchParams(location.search).get("parentOrigin");
 const embeddedInTikora = window.parent !== window && !!parentOrigin;
+document.body.classList.toggle("embedded-in-tikora", embeddedInTikora);
 let parentToken = null;
 let session = null, currentMeeting = null, currentRole = null, room = null, micEnabled = true, cameraEnabled = true, handRaised = false, refreshTimer = null;
 function requestParentToken() {
