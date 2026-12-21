@@ -240,6 +240,17 @@ async function dispatch(action: string, input: Record<string, unknown>, subject:
       return { participants: data };
     }
     case "join_meeting": return await joinMeeting(meetingId, subject);
+    case "leave_meeting": {
+      const role = await meetingRole(meetingId, subject);
+      if (!role) throw new ApiError(403, "ACCESS_DENIED", "Meeting membership is required");
+      if (role === "host") throw new ApiError(403, "HOST_REQUIRED", "The host must end the meeting for everyone");
+      const { error } = await db.from("mw_participants")
+        .update({ status: "left", updated_at: new Date().toISOString() })
+        .eq("meeting_id", meetingId).eq("user_subject", subject);
+      if (error) throw new ApiError(500, "DATABASE_ERROR", "Unable to record meeting departure");
+      await audit(meetingId, subject, "participant.left");
+      return { left: true };
+    }
     case "end_meeting": {
       const actorRole = await requireHost(meetingId, subject);
       if (actorRole !== "host") throw new ApiError(403, "HOST_REQUIRED", "Only the meeting host can end the meeting for everyone");
