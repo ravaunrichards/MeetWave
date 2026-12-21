@@ -29,6 +29,8 @@ const checks = [
   ['Browser Supabase adapter uses only the public anon key', adapter.includes('VITE_SUPABASE_ANON_KEY') && !adapter.includes('SERVICE_ROLE') && !adapter.includes('LIVEKIT_API_SECRET')],
   ['CI builds the standalone web app and runs contract checks', workflow.includes('npm run build') && workflow.includes('npm run test:contracts')],
   ['CI does not require a nonexistent npm lockfile cache', !workflow.includes('cache-dependency-path')],
+  ['MeetWave API CORS is fail-closed and uses one configured origin', api.includes('MEETWAVE_ALLOWED_ORIGIN') && !api.includes("'Access-Control-Allow-Origin': '*'")],
+  ['Collaboration reads are member-scoped and Realtime-enabled', migration.includes('MeetWave members can read polls') && migration.includes('MeetWave members can read whiteboards') && migration.includes("'meetwave_poll_responses'") && migration.includes('alter publication supabase_realtime add table')],
   ['API exposes persisted co-host, poll, whiteboard, breakout, webinar and attendance actions', ['assign_cohost','create_poll','vote_poll','close_poll','create_whiteboard','update_whiteboard','create_breakout_room','assign_breakout_participants','close_breakout_room','create_webinar','register_webinar','list_attendance'].every((action) => api.includes("action === '" + action + "'"))],
   ['Webinar registration uses a row-locked server-side RPC', migration.includes('meetwave_register_webinar') && api.includes("admin.rpc('meetwave_register_webinar'")],
   ['Tikora auth bridge validates exact origin and source window', read('../web/lib/tikora-auth.ts').includes('event.origin !== origin') && read('../web/lib/tikora-auth.ts').includes('event.source === window.opener')],
