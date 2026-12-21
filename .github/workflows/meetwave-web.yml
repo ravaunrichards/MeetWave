@@ -1,21 +1,31 @@
-name: MeetWave extracted web build
+name: MeetWave validation
 
 on:
   push:
     branches: [main]
     paths:
-      - 'integrations/tikora/web/**'
+      - '**'
       - '.github/workflows/meetwave-web.yml'
   pull_request:
     paths:
-      - 'integrations/tikora/web/**'
+      - '**'
       - '.github/workflows/meetwave-web.yml'
 
 permissions:
   contents: read
 
 jobs:
-  build:
+  prototype-and-contract-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: npm install --no-audit --no-fund
+      - run: npm test
+
+  standalone-web-build:
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -25,8 +35,6 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 24
-          cache: npm
-          cache-dependency-path: integrations/tikora/web/package.json
       - run: npm install --no-audit --no-fund
       - run: npm run build
         env:
