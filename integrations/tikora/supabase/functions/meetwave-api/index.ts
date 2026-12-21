@@ -788,6 +788,18 @@ Deno.serve(async (request: Request) => {
     return json({ success: true, raised })
   }
 
+  if (action === 'get_hand_raise') {
+    const meetingId = typeof body.meetingId === 'string' ? body.meetingId : ''
+    if (!/^[0-9a-f-]{36}$/i.test(meetingId)) return json({ error: 'Valid meeting ID required.' }, 400)
+    const { data: member } = await admin.from('meetwave_participants').select('id')
+      .eq('meeting_id', meetingId).eq('user_id', userId).eq('status', 'joined').maybeSingle()
+    if (!member) return json({ error: 'Join the meeting to check hand-raise status.' }, 403)
+    const { data, error } = await admin.from('meetwave_hand_raises').select('is_raised')
+      .eq('meeting_id', meetingId).eq('user_id', userId).maybeSingle()
+    if (error) return json({ error: 'Could not load your hand-raise status.' }, 500)
+    return json({ raised: data?.is_raised ?? false })
+  }
+
   if (action === 'list_hand_raises') {
     const meetingId = typeof body.meetingId === 'string' ? body.meetingId : ''
     if (!/^[0-9a-f-]{36}$/i.test(meetingId)) return json({ error: 'Valid meeting ID required.' }, 400)
