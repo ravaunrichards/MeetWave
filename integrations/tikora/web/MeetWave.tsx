@@ -26,6 +26,7 @@ type BreakoutRoom = { id: string; name: string; status: 'open' | 'closed'; livek
 type Webinar = { id: string; capacity: number; registration_required: boolean }
 type Question = { id: string; user_id: string; body: string; status: 'submitted' | 'approved' | 'answered' | 'dismissed'; vote_count: number; created_at: string }
 type HandRaise = { user_id: string; raised_at: string }
+type ReactionEvent = { id: string; user_id: string; reaction: string; created_at: string }
 
 async function callMeetWave<T>(action: string, values: Record<string, unknown> = {}): Promise<T> {
   if (!supabase) throw new Error('MeetWave service configuration is missing.')
@@ -107,6 +108,7 @@ export default function MeetWave({ onClose }: { onClose: () => void }) {
   const [questionDraft, setQuestionDraft] = useState('')
   const [handRaised, setHandRaised] = useState(false)
   const [handRaises, setHandRaises] = useState<HandRaise[]>([])
+  const [recentReactions, setRecentReactions] = useState<ReactionEvent[]>([])
 
   const refreshMeetings = useCallback(async () => {
     const result = await callMeetWave<{ meetings: Meeting[] }>('list')
@@ -142,6 +144,9 @@ export default function MeetWave({ onClose }: { onClose: () => void }) {
     }).catch((err) => {
       if (mounted) setError(err instanceof Error ? err.message : 'Could not load meeting collaboration tools.')
     })
+    void callMeetWave<{ raised: boolean }>('get_hand_raise', { meetingId: activeMeeting.id })
+      .then((result) => { if (mounted) setHandRaised(Boolean(result.raised)) })
+      .catch(() => { if (mounted) setHandRaised(false) })
     if (activeMeeting.role === 'host' || activeMeeting.role === 'co_host') {
       void callMeetWave<{ attendance: Array<Record<string, unknown>> }>('list_attendance', { meetingId: activeMeeting.id })
         .then((result) => { if (mounted) setAttendance(result.attendance || []) })
@@ -454,16 +459,22 @@ export default function MeetWave({ onClose }: { onClose: () => void }) {
 
   const refreshCollaboration = useCallback(async () => {
     if (!activeMeeting) return
-    const [pollResult, whiteboardResult, breakoutResult] = await Promise.all([
+    const [pollResult, whiteboardResult, breakoutResult, questionResult] = await Promise.all([
       callMeetWave<{ polls: Poll[]; myVotes: Array<{ poll_id: string; option_index: number }> }>('list_polls', { meetingId: activeMeeting.id }),
       callMeetWave<{ whiteboards: Whiteboard[] }>('list_whiteboards', { meetingId: activeMeeting.id }),
       callMeetWave<{ breakoutRooms: BreakoutRoom[] }>('list_breakout_rooms', { meetingId: activeMeeting.id }),
+      callMeetWave<{ questions: Question[] }>('list_questions', { meetingId: activeMeeting.id }),
     ])
     setPolls(pollResult.polls || [])
     setMyVotes(Object.fromEntries((pollResult.myVotes || []).map((vote) => [vote.poll_id, vote.option_index])))
     setWhiteboards(whiteboardResult.whiteboards || [])
     setBreakoutRooms(breakoutResult.breakoutRooms || [])
-  }, [activeMeeting?.id])
+    setQuestions(questionResult.questions || [])
+    if (activeMeeting.role === 'host' || activeMeeting.role === 'co_host') {
+      const result = await callMeetWave<{ handRaises: HandRaise[] }>('list_hand_raises', { meetingId: activeMeeting.id })
+      setHandRaises(result.handRaises || [])
+    }
+  }, [activeMeeting?.id, activeMeeting?.role])
 
   const sendMessage = async () => {
     if (!activeMeeting || !messageDraft.trim()) return
@@ -501,6 +512,13 @@ export default function MeetWave({ onClose }: { onClose: () => void }) {
       .on('postgres_changes', { event: '*', schema: 'public', table: 'meetwave_poll_responses' }, () => { void refreshCollaboration() })
       .on('postgres_changes', { event: '*', schema: 'public', table: 'meetwave_whiteboards', filter: 'meeting_id=eq.' + activeMeeting.id }, () => { void refreshCollaboration() })
       .on('postgres_changes', { event: '*', schema: 'public', table: 'meetwave_breakout_rooms', filter: 'meeting_id=eq.' + activeMeeting.id }, () => { void refreshCollaboration() })
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'meetwave_questions', filter: 'meeting_id=eq.' + activeMeeting.id }, () => { void refreshCollaboration() })
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'meetwave_question_votes' }, () => { void refreshCollaboration() })
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'meetwave_hand_raises', filter: 'meeting_id=eq.' + activeMeeting.id }, () => { void refreshCollaboration() })
+      .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'meetwave_reactions', filter: 'meeting_id=eq.' + activeMeeting.id }, (payload) => {
+        const incoming = payload.new as ReactionEvent
+        setRecentReactions((current) => [...current, incoming].slice(-8))
+      })
       .subscribe()
     return () => { void client.removeChannel(channel) }
   }, [activeMeeting?.id, refreshCollaboration])
@@ -666,6 +684,9 @@ export default function MeetWave({ onClose }: { onClose: () => void }) {
               <div className="meetwave-tool-divider" />
               <h2>Audience interaction</h2>
               <button className={handRaised ? 'is-active' : ''} onClick={() => void toggleHandRaise()}>{handRaised ? 'Lower hand' : 'Raise hand'}</button>
+              {recentReactions.length > 0 && <div className="meetwave-reaction-feed" aria-live="polite">
+                {recentReactions.slice(-5).map((item) => <span key={item.id}>{({ thumbs_up: '👍', clap: '👏', heart: '❤️', laugh: '😂', wow: '😮', celebrate: '🎉' } as Record<string, string>)[item.reaction] || '✨'}</span>)}
+              </div>}
               <div className="meetwave-reaction-row" aria-label="Meeting reactions">
                 <button onClick={() => void sendReaction('thumbs_up')} aria-label="Thumbs up">👍</button>
                 <button onClick={() => void sendReaction('clap')} aria-label="Clap">👏</button>
