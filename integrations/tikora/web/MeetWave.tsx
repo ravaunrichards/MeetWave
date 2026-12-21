@@ -112,6 +112,7 @@ export default function MeetWave({ onClose }: { onClose: () => void }) {
   const [recentReactions, setRecentReactions] = useState<ReactionEvent[]>([])
   const [waitingForAdmission, setWaitingForAdmission] = useState(false)
   const [waitingMeetingCode, setWaitingMeetingCode] = useState('')
+  const [waitingMeetingId, setWaitingMeetingId] = useState('')
   const [waitingRoomEnabled, setWaitingRoomEnabled] = useState(false)
   const [meetingLocked, setMeetingLocked] = useState(false)
   const [waitingEntries, setWaitingEntries] = useState<WaitingEntry[]>([])
@@ -336,16 +337,18 @@ export default function MeetWave({ onClose }: { onClose: () => void }) {
     setError('')
     setNotice('')
     try {
-      const result = await callMeetWave<{ waiting?: boolean; message?: string; url?: string; token?: string; meeting?: ActiveMeeting }>('join', { meetingCode: code })
+      const result = await callMeetWave<{ waiting?: boolean; message?: string; url?: string; token?: string; meeting?: ActiveMeeting & { id: string } }>('join', { meetingCode: code })
       if (result.waiting) {
         setWaitingForAdmission(true)
         setWaitingMeetingCode(code)
+        setWaitingMeetingId(result.meeting?.id || '')
         setNotice(result.message || 'Waiting for the host to admit you.')
         return
       }
       if (!result.url || !result.token || !result.meeting) throw new Error('MeetWave returned an incomplete meeting connection.')
       setWaitingForAdmission(false)
       setWaitingMeetingCode('')
+      setWaitingMeetingId('')
       joiningMeetingId = result.meeting.id
       const nextRoom = new Room({ adaptiveStream: true, dynacast: true })
       connectingRoom = nextRoom
@@ -609,9 +612,10 @@ export default function MeetWave({ onClose }: { onClose: () => void }) {
             <button className="meetwave-primary" disabled={busy} onClick={() => void join(waitingMeetingCode)}>{busy ? 'Checking…' : 'Check admission status'}</button>
             <button className="meetwave-secondary" onClick={() => void (async () => {
               try {
-                await callMeetWave('cancel_waiting_room_request', { meetingId: activeMeeting?.id })
+                await callMeetWave('cancel_waiting_room_request', { meetingId: waitingMeetingId })
                 setWaitingForAdmission(false)
                 setWaitingMeetingCode('')
+                setWaitingMeetingId('')
                 setNotice('Your pending admission request was cancelled.')
               } catch (err) { setError(err instanceof Error ? err.message : 'Could not cancel your admission request.') }
             })()}>Cancel request</button>
