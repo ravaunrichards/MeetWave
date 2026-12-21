@@ -89,6 +89,12 @@ async function createMeeting(input: Record<string, unknown>, subject: string, id
   const max = input.maxParticipants ?? 100;
   if (!Number.isInteger(max) || Number(max) < 2 || Number(max) > 1000) throw new ApiError(400, "INVALID_CAPACITY", "maxParticipants must be between 2 and 1000");
   if (!idem || idem.length > 128) throw new ApiError(400, "IDEMPOTENCY_KEY_REQUIRED", "Provide an Idempotency-Key header");
+  let scheduledAt: string | null = null;
+  if (input.scheduledAt != null) {
+    const date = new Date(String(input.scheduledAt));
+    if (!Number.isFinite(date.getTime()) || date.getTime() <= Date.now()) throw new ApiError(400, "INVALID_SCHEDULE", "scheduledAt must be a future timestamp");
+    scheduledAt = date.toISOString();
+  }
   const { data: created, error: createError } = await db.rpc("mw_create_meeting", {
     p_host_subject: subject,
     p_title: title,
