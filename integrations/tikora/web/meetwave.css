@@ -99,3 +99,12 @@
 .meetwave-waiting-card{max-width:720px;margin:0 auto 18px}
 .meetwave-waiting-card p{color:var(--mw-muted,#a8b0c9);line-height:1.6}
 .meetwave-secondary{margin-left:8px;border:1px solid #ffffff28;border-radius:10px;background:transparent;color:inherit;padding:12px 16px;cursor:pointer}
+
+.meetwave-whiteboard-card{display:grid;gap:12px}
+.meetwave-whiteboard-heading{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.meetwave-whiteboard-heading small,.meetwave-whiteboard-card>small{color:var(--mw-muted,#a8b0c9)}
+.meetwave-whiteboard-tools{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.meetwave-whiteboard-tools label{display:flex;align-items:center;gap:6px;font-size:12px}
+.meetwave-whiteboard-tools input[type=color]{width:34px;height:30px;padding:0;border:0;background:transparent}
+.meetwave-whiteboard-canvas{display:block;width:100%;height:auto;aspect-ratio:12/7;border:1px solid #64748b55;border-radius:12px;background:#fff;touch-action:pan-y}
+.meetwave-whiteboard-canvas.is-editable{cursor:crosshair;touch-action:none}
