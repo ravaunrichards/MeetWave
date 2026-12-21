@@ -24,6 +24,10 @@ type Poll = { id: string; question: string; options: string[]; status: 'open' | 
 type Whiteboard = { id: string; title: string; document: Record<string, unknown>; updated_at: string }
 type BreakoutRoom = { id: string; name: string; status: 'open' | 'closed'; livekit_room_name: string }
 type Webinar = { id: string; capacity: number; registration_required: boolean }
+type Question = { id: string; user_id: string; body: string; status: 'submitted' | 'approved' | 'answered' | 'dismissed'; vote_count: number; created_at: string }
+type HandRaise = { user_id: string; raised_at: string }
+type ReactionEvent = { id: string; user_id: string; reaction: string; created_at: string }
+type WaitingEntry = { id: string; user_id: string; requested_at: string }
 
 async function callMeetWave<T>(action: string, values: Record<string, unknown> = {}): Promise<T> {
   if (!supabase) throw new Error('MeetWave service configuration is missing.')
@@ -101,6 +105,16 @@ export default function MeetWave({ onClose }: { onClose: () => void }) {
   const [selectedBreakoutParticipant, setSelectedBreakoutParticipant] = useState('')
   const [webinarId, setWebinarId] = useState('')
   const [attendance, setAttendance] = useState<Array<Record<string, unknown>>>([])
+  const [questions, setQuestions] = useState<Question[]>([])
+  const [questionDraft, setQuestionDraft] = useState('')
+  const [handRaised, setHandRaised] = useState(false)
+  const [handRaises, setHandRaises] = useState<HandRaise[]>([])
+  const [recentReactions, setRecentReactions] = useState<ReactionEvent[]>([])
+  const [waitingForAdmission, setWaitingForAdmission] = useState(false)
+  const [waitingMeetingCode, setWaitingMeetingCode] = useState('')
+  const [waitingRoomEnabled, setWaitingRoomEnabled] = useState(false)
+  const [meetingLocked, setMeetingLocked] = useState(false)
+  const [waitingEntries, setWaitingEntries] = useState<WaitingEntry[]>([])
 
   const refreshMeetings = useCallback(async () => {
     const result = await callMeetWave<{ meetings: Meeting[] }>('list')
@@ -125,22 +139,110 @@ export default function MeetWave({ onClose }: { onClose: () => void }) {
       callMeetWave<{ polls: Poll[]; myVotes: Array<{ poll_id: string; option_index: number }> }>('list_polls', { meetingId: activeMeeting.id }),
       callMeetWave<{ whiteboards: Whiteboard[] }>('list_whiteboards', { meetingId: activeMeeting.id }),
       callMeetWave<{ breakoutRooms: BreakoutRoom[] }>('list_breakout_rooms', { meetingId: activeMeeting.id }),
-    ]).then(([pollResult, whiteboardResult, breakoutResult]) => {
+      callMeetWave<{ questions: Question[] }>('list_questions', { meetingId: activeMeeting.id }),
+    ]).then(([pollResult, whiteboardResult, breakoutResult, questionResult]) => {
       if (!mounted) return
       setPolls(pollResult.polls || [])
       setMyVotes(Object.fromEntries((pollResult.myVotes || []).map((vote) => [vote.poll_id, vote.option_index])))
       setWhiteboards(whiteboardResult.whiteboards || [])
       setBreakoutRooms(breakoutResult.breakoutRooms || [])
+      setQuestions(questionResult.questions || [])
     }).catch((err) => {
       if (mounted) setError(err instanceof Error ? err.message : 'Could not load meeting collaboration tools.')
     })
+    void callMeetWave<{ raised: boolean }>('get_hand_raise', { meetingId: activeMeeting.id })
+      .then((result) => { if (mounted) setHandRaised(Boolean(result.raised)) })
+      .catch(() => { if (mounted) setHandRaised(false) })
     if (activeMeeting.role === 'host' || activeMeeting.role === 'co_host') {
+      void callMeetWave<{ enabled: boolean }>('get_waiting_room', { meetingId: activeMeeting.id })
+        .then((result) => { if (mounted) setWaitingRoomEnabled(result.enabled) })
+        .catch(() => { if (mounted) setWaitingRoomEnabled(false) })
+      void callMeetWave<{ locked: boolean }>('get_meeting_lock', { meetingId: activeMeeting.id })
+        .then((result) => { if (mounted) setMeetingLocked(result.locked) })
+        .catch(() => { if (mounted) setMeetingLocked(false) })
+      void callMeetWave<{ waiting: WaitingEntry[] }>('list_waiting_room', { meetingId: activeMeeting.id })
+        .then((result) => { if (mounted) setWaitingEntries(result.waiting || []) })
+        .catch(() => { if (mounted) setWaitingEntries([]) })
       void callMeetWave<{ attendance: Array<Record<string, unknown>> }>('list_attendance', { meetingId: activeMeeting.id })
         .then((result) => { if (mounted) setAttendance(result.attendance || []) })
         .catch(() => { if (mounted) setAttendance([]) })
+      void callMeetWave<{ handRaises: HandRaise[] }>('list_hand_raises', { meetingId: activeMeeting.id })
+        .then((result) => { if (mounted) setHandRaises(result.handRaises || []) })
+        .catch(() => { if (mounted) setHandRaises([]) })
     }
     return () => { mounted = false }
   }, [activeMeeting?.id, activeMeeting?.role])
+
+  const updateMeetingLock = async (locked: boolean) => {
+    if (!activeMeeting) return
+    try {
+      const result = await callMeetWave<{ locked: boolean }>('set_meeting_lock', { meetingId: activeMeeting.id, locked })
+      setMeetingLocked(result.locked)
+      setNotice(result.locked ? 'Meeting locked. New participants cannot join.' : 'Meeting unlocked.')
+    } catch (err) { setError(err instanceof Error ? err.message : 'Could not update meeting lock.') }
+  }
+
+  const updateWaitingRoom = async (enabled: boolean) => {
+    if (!activeMeeting) return
+    try {
+      const result = await callMeetWave<{ enabled: boolean }>('set_waiting_room', { meetingId: activeMeeting.id, enabled })
+      setWaitingRoomEnabled(result.enabled)
+      setNotice(result.enabled ? 'Waiting room enabled for new participants.' : 'Waiting room disabled.')
+    } catch (err) { setError(err instanceof Error ? err.message : 'Could not update waiting room.') }
+  }
+
+  const moderateWaitingEntry = async (waitingId: string, status: 'admitted' | 'denied') => {
+    try {
+      await callMeetWave('moderate_waiting_room', { waitingId, status })
+      setWaitingEntries((current) => current.filter((entry) => entry.id !== waitingId))
+      setNotice(status === 'admitted' ? 'Participant admitted.' : 'Participant denied.')
+    } catch (err) { setError(err instanceof Error ? err.message : 'Could not moderate waiting room entry.') }
+  }
+
+  const askQuestion = async () => {
+    if (!activeMeeting || !questionDraft.trim()) return
+    try {
+      const result = await callMeetWave<{ question: Question }>('ask_question', {
+        meetingId: activeMeeting.id, question: questionDraft.trim(),
+      })
+      setQuestions((current) => [...current, result.question])
+      setQuestionDraft('')
+      setNotice('Your question was sent to the meeting Q&A.')
+    } catch (err) { setError(err instanceof Error ? err.message : 'Could not submit question.') }
+  }
+
+  const voteQuestion = async (questionId: string) => {
+    try {
+      const result = await callMeetWave<{ vote_count: number }>('vote_question', { questionId })
+      setQuestions((current) => current.map((item) => item.id === questionId ? { ...item, vote_count: result.vote_count } : item))
+    } catch (err) { setError(err instanceof Error ? err.message : 'Could not vote for question.') }
+  }
+
+  const moderateQuestion = async (questionId: string, status: 'approved' | 'answered' | 'dismissed') => {
+    try {
+      await callMeetWave('moderate_question', { questionId, status })
+      setQuestions((current) => current.map((item) => item.id === questionId ? { ...item, status } : item).filter((item) => item.status !== 'dismissed'))
+      setNotice('Question moderation updated.')
+    } catch (err) { setError(err instanceof Error ? err.message : 'Could not moderate question.') }
+  }
+
+  const toggleHandRaise = async () => {
+    if (!activeMeeting) return
+    const next = !handRaised
+    try {
+      await callMeetWave('toggle_hand_raise', { meetingId: activeMeeting.id, raised: next })
+      setHandRaised(next)
+      setNotice(next ? 'Your hand is raised.' : 'Your hand is lowered.')
+    } catch (err) { setError(err instanceof Error ? err.message : 'Could not update hand raise.') }
+  }
+
+  const sendReaction = async (reaction: string) => {
+    if (!activeMeeting) return
+    try {
+      await callMeetWave('send_reaction', { meetingId: activeMeeting.id, reaction })
+      setNotice('Reaction sent.')
+    } catch (err) { setError(err instanceof Error ? err.message : 'Could not send reaction.') }
+  }
 
   const createPoll = async () => {
     if (!activeMeeting) return
@@ -234,7 +336,16 @@ export default function MeetWave({ onClose }: { onClose: () => void }) {
     setError('')
     setNotice('')
     try {
-      const result = await callMeetWave<{ url: string; token: string; meeting: ActiveMeeting }>('join', { meetingCode: code })
+      const result = await callMeetWave<{ waiting?: boolean; message?: string; url?: string; token?: string; meeting?: ActiveMeeting }>('join', { meetingCode: code })
+      if (result.waiting) {
+        setWaitingForAdmission(true)
+        setWaitingMeetingCode(code)
+        setNotice(result.message || 'Waiting for the host to admit you.')
+        return
+      }
+      if (!result.url || !result.token || !result.meeting) throw new Error('MeetWave returned an incomplete meeting connection.')
+      setWaitingForAdmission(false)
+      setWaitingMeetingCode('')
       joiningMeetingId = result.meeting.id
       const nextRoom = new Room({ adaptiveStream: true, dynacast: true })
       connectingRoom = nextRoom
@@ -398,16 +509,32 @@ export default function MeetWave({ onClose }: { onClose: () => void }) {
 
   const refreshCollaboration = useCallback(async () => {
     if (!activeMeeting) return
-    const [pollResult, whiteboardResult, breakoutResult] = await Promise.all([
+    const [pollResult, whiteboardResult, breakoutResult, questionResult, ownHandRaise] = await Promise.all([
       callMeetWave<{ polls: Poll[]; myVotes: Array<{ poll_id: string; option_index: number }> }>('list_polls', { meetingId: activeMeeting.id }),
       callMeetWave<{ whiteboards: Whiteboard[] }>('list_whiteboards', { meetingId: activeMeeting.id }),
       callMeetWave<{ breakoutRooms: BreakoutRoom[] }>('list_breakout_rooms', { meetingId: activeMeeting.id }),
+      callMeetWave<{ questions: Question[] }>('list_questions', { meetingId: activeMeeting.id }),
+      callMeetWave<{ raised: boolean }>('get_hand_raise', { meetingId: activeMeeting.id }),
     ])
+    setHandRaised(Boolean(ownHandRaise.raised))
     setPolls(pollResult.polls || [])
     setMyVotes(Object.fromEntries((pollResult.myVotes || []).map((vote) => [vote.poll_id, vote.option_index])))
     setWhiteboards(whiteboardResult.whiteboards || [])
     setBreakoutRooms(breakoutResult.breakoutRooms || [])
-  }, [activeMeeting?.id])
+    setQuestions(questionResult.questions || [])
+    if (activeMeeting.role === 'host' || activeMeeting.role === 'co_host') {
+      const [handResult, waitingResult, settingResult, lockResult] = await Promise.all([
+        callMeetWave<{ handRaises: HandRaise[] }>('list_hand_raises', { meetingId: activeMeeting.id }),
+        callMeetWave<{ waiting: WaitingEntry[] }>('list_waiting_room', { meetingId: activeMeeting.id }),
+        callMeetWave<{ enabled: boolean }>('get_waiting_room', { meetingId: activeMeeting.id }),
+        callMeetWave<{ locked: boolean }>('get_meeting_lock', { meetingId: activeMeeting.id }),
+      ])
+      setHandRaises(handResult.handRaises || [])
+      setWaitingEntries(waitingResult.waiting || [])
+      setWaitingRoomEnabled(settingResult.enabled)
+      setMeetingLocked(lockResult.locked)
+    }
+  }, [activeMeeting?.id, activeMeeting?.role])
 
   const sendMessage = async () => {
     if (!activeMeeting || !messageDraft.trim()) return
@@ -445,6 +572,14 @@ export default function MeetWave({ onClose }: { onClose: () => void }) {
       .on('postgres_changes', { event: '*', schema: 'public', table: 'meetwave_poll_responses' }, () => { void refreshCollaboration() })
       .on('postgres_changes', { event: '*', schema: 'public', table: 'meetwave_whiteboards', filter: 'meeting_id=eq.' + activeMeeting.id }, () => { void refreshCollaboration() })
       .on('postgres_changes', { event: '*', schema: 'public', table: 'meetwave_breakout_rooms', filter: 'meeting_id=eq.' + activeMeeting.id }, () => { void refreshCollaboration() })
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'meetwave_questions', filter: 'meeting_id=eq.' + activeMeeting.id }, () => { void refreshCollaboration() })
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'meetwave_question_votes' }, () => { void refreshCollaboration() })
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'meetwave_hand_raises', filter: 'meeting_id=eq.' + activeMeeting.id }, () => { void refreshCollaboration() })
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'meetwave_waiting_room', filter: 'meeting_id=eq.' + activeMeeting.id }, () => { void refreshCollaboration() })
+      .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'meetwave_reactions', filter: 'meeting_id=eq.' + activeMeeting.id }, (payload) => {
+        const incoming = payload.new as ReactionEvent
+        setRecentReactions((current) => [...current, incoming].slice(-8))
+      })
       .subscribe()
     return () => { void client.removeChannel(channel) }
   }, [activeMeeting?.id, refreshCollaboration])
@@ -467,6 +602,13 @@ export default function MeetWave({ onClose }: { onClose: () => void }) {
 
       {!room ? (
         <div className="meetwave-dashboard">
+          {waitingForAdmission && <section className="meetwave-panel meetwave-waiting-card" role="status">
+            <span className="meetwave-kicker">WAITING ROOM</span>
+            <h2>Waiting for the host</h2>
+            <p>Your request to join has been sent. You can check again after the host reviews your request.</p>
+            <button className="meetwave-primary" disabled={busy} onClick={() => void join(waitingMeetingCode)}>{busy ? 'Checking…' : 'Check admission status'}</button>
+            <button className="meetwave-secondary" onClick={() => { setWaitingForAdmission(false); setWaitingMeetingCode('') }}>Cancel request view</button>
+          </section>}
           <section className="meetwave-panel meetwave-create-panel">
             <span className="meetwave-kicker">START OR SCHEDULE</span>
             <h2>Bring everyone together</h2>
@@ -555,6 +697,19 @@ export default function MeetWave({ onClose }: { onClose: () => void }) {
                 <button onClick={() => void inviteUser(invitee)}>Invite</button>
               </div>)}
             </section>}
+            {(activeMeeting?.role === 'host' || activeMeeting?.role === 'co_host') && <section className="meetwave-invite-panel">
+              <span className="meetwave-kicker">ADMISSION</span><h2>Waiting room</h2>
+              {activeMeeting?.role === 'host' && <>
+                <label className="meetwave-setting"><span>Require host admission for new participants</span><input type="checkbox" checked={waitingRoomEnabled} onChange={(event) => void updateWaitingRoom(event.target.checked)} /></label>
+                <label className="meetwave-setting"><span>Lock meeting to new participants</span><input type="checkbox" checked={meetingLocked} onChange={(event) => void updateMeetingLock(event.target.checked)} /></label>
+              </>}
+              <p>{waitingEntries.length} participant(s) waiting.</p>
+              {waitingEntries.map((entry) => <div className="meetwave-invite-result" key={entry.id}>
+                <span><strong>{entry.user_id.slice(0, 8)}</strong><small>{new Date(entry.requested_at).toLocaleTimeString()}</small></span>
+                <button onClick={() => void moderateWaitingEntry(entry.id, 'admitted')}>Admit</button>
+                <button className="meetwave-remove-participant" onClick={() => void moderateWaitingEntry(entry.id, 'denied')}>Deny</button>
+              </div>)}
+            </section>}
             <span className="meetwave-kicker">MEETING CHAT</span><h2>Conversation</h2>
             <div className="meetwave-chat-history">{messages.map((message) => <article key={message.id}><small>{message.sender_id === room.localParticipant.identity ? 'You' : message.sender_id.slice(0, 8)}</small><p>{message.body}</p></article>)}</div>
             <div className="meetwave-chat-compose"><input value={messageDraft} onChange={(event) => setMessageDraft(event.target.value)} onKeyDown={(event) => { if (event.key === 'Enter') void sendMessage() }} placeholder="Message participants…" maxLength={8000} /><button onClick={() => void sendMessage()} disabled={!messageDraft.trim()}>Send</button></div>
@@ -607,6 +762,41 @@ export default function MeetWave({ onClose }: { onClose: () => void }) {
                 <h2>Attendance</h2>
                 <p>{attendance.length} attendance records loaded.</p>
               </>}
+              <div className="meetwave-tool-divider" />
+              <h2>Audience interaction</h2>
+              <button className={handRaised ? 'is-active' : ''} onClick={() => void toggleHandRaise()}>{handRaised ? 'Lower hand' : 'Raise hand'}</button>
+              {recentReactions.length > 0 && <div className="meetwave-reaction-feed" aria-live="polite">
+                {recentReactions.slice(-5).map((item) => <span key={item.id}>{({ thumbs_up: '👍', clap: '👏', heart: '❤️', laugh: '😂', wow: '😮', celebrate: '🎉' } as Record<string, string>)[item.reaction] || '✨'}</span>)}
+              </div>}
+              <div className="meetwave-reaction-row" aria-label="Meeting reactions">
+                <button onClick={() => void sendReaction('thumbs_up')} aria-label="Thumbs up">👍</button>
+                <button onClick={() => void sendReaction('clap')} aria-label="Clap">👏</button>
+                <button onClick={() => void sendReaction('heart')} aria-label="Heart">❤️</button>
+                <button onClick={() => void sendReaction('laugh')} aria-label="Laugh">😂</button>
+                <button onClick={() => void sendReaction('wow')} aria-label="Wow">😮</button>
+                <button onClick={() => void sendReaction('celebrate')} aria-label="Celebrate">🎉</button>
+              </div>
+              <div className="meetwave-tool-form">
+                <textarea value={questionDraft} onChange={(event) => setQuestionDraft(event.target.value)} maxLength={1500} placeholder="Ask a question…" />
+                <button onClick={() => void askQuestion()} disabled={!questionDraft.trim()}>Submit question</button>
+              </div>
+              <div className="meetwave-question-list">
+                {questions.map((question) => <article className="meetwave-tool-card" key={question.id}>
+                  <p>{question.body}</p>
+                  <small>{question.status} · {question.vote_count} votes</small>
+                  <button onClick={() => void voteQuestion(question.id)}>Upvote</button>
+                  {(activeMeeting?.role === 'host' || activeMeeting?.role === 'co_host' || activeMeeting?.role === 'presenter') && question.status !== 'answered' && <>
+                    <button onClick={() => void moderateQuestion(question.id, 'approved')}>Approve</button>
+                    <button onClick={() => void moderateQuestion(question.id, 'answered')}>Mark answered</button>
+                    <button onClick={() => void moderateQuestion(question.id, 'dismissed')}>Dismiss</button>
+                  </>}
+                </article>)}
+              </div>
+              {(activeMeeting?.role === 'host' || activeMeeting?.role === 'co_host') && <div className="meetwave-hand-raise-list">
+                <strong>Raised hands ({handRaises.length})</strong>
+                {handRaises.map((item) => <small key={item.user_id}>{item.user_id.slice(0, 8)} · {new Date(item.raised_at).toLocaleTimeString()}</small>)}
+              </div>}
+
             </section>
           </aside>
         </div>
