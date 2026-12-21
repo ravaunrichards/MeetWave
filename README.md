@@ -1,26 +1,46 @@
-# MeetWave — Video Conferencing Starter
+# MeetWave
 
-An independent browser-based video meeting project. It is not affiliated with Zoom or any other meeting provider.
+**Independent enterprise meeting and collaboration platform, designed for integration with Tikora.**
 
-## Features
-- Responsive meeting lobby with create/join by room code.
-- Browser microphone/camera permissions and local preview.
-- WebRTC peer-to-peer audio/video and screen sharing.
-- Real-time meeting chat and participant updates over WebSockets.
-- Mute/unmute, camera toggle, leave meeting, invite-link copy.
-- Server-side room validation and a maximum of 8 participants per room in this starter.
-- Health and room-status endpoints.
+Tikora remains the main social platform. MeetWave is the name of this meeting product only. Tikora LIVE remains a separate product and its existing broadcasting services, room tables and workflows must not be replaced.
 
-## Requirements
-Node.js 20 or newer. Modern browser. Camera/microphone access requires localhost or HTTPS. WebSocket signaling runs through the same server.
+## Repository layout
 
-## Run locally
+- `server.js`, `public/`: existing standalone WebRTC starter, preserved as the initial runnable prototype.
+- `integrations/tikora/web/`: extracted React MeetWave experience from the merged Tikora implementation.
+- `integrations/tikora/supabase/functions/`: extracted authenticated MeetWave API Edge Function.
+- `integrations/tikora/supabase/migrations/`: extracted MeetWave database migration.
+- `integrations/tikora/scripts/`: foundation contract checks.
+- `docs/`: architecture, integration and release records.
+
+## Current state and important distinction
+
+The existing root application is a **prototype** using peer-to-peer WebRTC with an eight-participant cap and in-memory rooms. It is preserved for continuity, not represented as an enterprise-ready media platform.
+
+The Tikora React/Edge Function/Postgres foundation has been copied into `integrations/tikora/` from the merged implementation in `ravaunrichards/Tikora` PR #322. This is an extraction snapshot; the React component still expects a Tikora Supabase client adapter and must be wired through the integration package before it can build standalone.
+
+The migration has **not** been applied to production. The Edge Function has **not** been deployed to production. Provider connectivity, real multi-user audio/video, recording, Egress, mobile and enterprise workflows are not certified.
+
+## Development
+
+Root prototype:
 ```bash
 npm install
 npm test
 npm start
 ```
-Then open http://localhost:3000 in a modern browser. Use a second browser/device on the same reachable server and enter the same room code to test a meeting. For phones or other devices, localhost on the server machine is not their localhost; use a reachable HTTPS deployment.
 
-## Important limitations
-This is a functional prototype/starter, not a production-ready Zoom replacement. WebRTC uses a public STUN server and no TURN relay, so connections can fail on restrictive networks. Mesh conferencing has limited scaling; the eight-participant cap is intentional. No accounts, waiting room, moderator permissions, meeting passwords, recordings, calendar integration, cloud recording, end-to-end encryption review, abuse controls, or enterprise access management are included. Before public use, deploy behind HTTPS/WSS, add TURN and preferably an SFU such as LiveKit/mediasoup, enforce authenticated room access and rate limits, and review privacy/security requirements. Do not use for sensitive meetings without a proper security review.
+Requires Node.js 20+. Browser media access requires localhost or HTTPS.
+
+## Security
+
+- Never put LiveKit API secrets or Supabase service-role keys in browser code.
+- Use short-lived room-scoped media tokens generated server-side.
+- Use private recording storage and expiring signed URLs.
+- Do not claim end-to-end encryption without a complete audited design.
+- Do not apply production migrations until migration history is reconciled, SQL is reviewed, and a restorable backup/rollback plan is verified.
+- The current user instruction is to skip LiveKit credential repair; preserve existing Tikora LIVE configuration and report media-provider tests as blocked until separately authorized.
+
+## Tikora integration contract
+
+MeetWave must consume Tikora identity through a documented, server-validated integration contract. Do not create duplicate user accounts or bypass Tikora authorization. Keep Tikora LIVE and direct-call tables separate from MeetWave meeting data.
