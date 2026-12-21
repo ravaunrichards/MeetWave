@@ -442,6 +442,7 @@ export default function MeetWave({ onClose }: { onClose: () => void }) {
           ? current : [...current, incoming].slice(-200))
       })
       .on('postgres_changes', { event: '*', schema: 'public', table: 'meetwave_polls', filter: 'meeting_id=eq.' + activeMeeting.id }, () => { void refreshCollaboration() })
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'meetwave_poll_responses' }, () => { void refreshCollaboration() })
       .on('postgres_changes', { event: '*', schema: 'public', table: 'meetwave_whiteboards', filter: 'meeting_id=eq.' + activeMeeting.id }, () => { void refreshCollaboration() })
       .on('postgres_changes', { event: '*', schema: 'public', table: 'meetwave_breakout_rooms', filter: 'meeting_id=eq.' + activeMeeting.id }, () => { void refreshCollaboration() })
       .subscribe()
