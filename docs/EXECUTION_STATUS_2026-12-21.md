@@ -65,3 +65,16 @@ This file records evidence observed during the current execution. It distinguish
 5. Complete the standalone app configuration and service topology before provisioning production services.
 6. Implement and test each feature against its acceptance criteria; retain explicit blocked/unverified status for unavailable provider dependencies.
 7. Open scoped pull requests, require CI and review, then perform production release only after the migration, security, provider and rollback gates pass.
+
+
+## Additional live infrastructure evidence
+
+- Connected Supabase account exposes one project, `Tikora` (`wqakxkumflxptmhwktoz`, region `ca-central-1`); no separate MeetWave Supabase project was present.
+- The live Tikora project reports 116 migration-history entries and 107 public tables at audit time.
+- Live schema inventory returned zero `meetwave_*` tables.
+- Live Edge Function inventory returned zero `meetwave-api` functions. Existing Tikora LiveKit functions remain present: `livekit-admin-control`, `livekit-token`, `livekit-recording`, `livekit-test-session` and `livekit-recording-webhook`.
+- The three MeetWave SQL migration files and MeetWave Edge Function therefore remain repository-only; they are not applied/deployed in the live Tikora Supabase project.
+- The Supabase security advisor also reported the project-level warning `auth_leaked_password_protection` (leaked-password protection disabled). This is a Tikora-wide setting, not a MeetWave-only fix; it is recorded for platform-owner review and was not changed.
+- The live migration history includes Tikora-specific migration names `admin_promotional_coin_gift_management`, `admin_promotional_coins_to_all_users` and `admin_promotional_coin_campaign_recipient_snapshot`; do not infer the previous migration inventory count or status from older documentation.
+
+These observations are read-only. No Supabase schema, migration history, Edge Function, Auth setting, secret or production data was changed.
