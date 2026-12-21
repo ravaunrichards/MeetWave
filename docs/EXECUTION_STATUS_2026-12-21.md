@@ -78,3 +78,61 @@ This file records evidence observed during the current execution. It distinguish
 - The live migration history includes Tikora-specific migration names `admin_promotional_coin_gift_management`, `admin_promotional_coins_to_all_users` and `admin_promotional_coin_campaign_recipient_snapshot`; do not infer the previous migration inventory count or status from older documentation.
 
 These observations are read-only. No Supabase schema, migration history, Edge Function, Auth setting, secret or production data was changed.
+
+
+---
+
+## Superseding execution update — 21 December 2026
+
+The infrastructure and implementation state below supersedes earlier statements above where they conflict.
+
+### Completed during this execution
+
+- PR #5 (enterprise architecture, Zoom parity requirements, data ownership decision record and API contract) was merged.
+- PR #6 (independent Node API foundation, core schema and guarded Render blueprint) was merged.
+- Created a separate Supabase project named `MeetWave` in the Tikora organization, project ref `phdnmwkyycstykjxocsr`, region `ca-central-1`; it reports `ACTIVE_HEALTHY`.
+- Applied six MeetWave migrations through the Supabase management interface: core meeting model, collaboration suite, RLS hardening, policy consolidation, hand raises/reactions and hand-raise policy cleanup.
+- Live schema inventory reports 19 MeetWave-owned tables. RLS is enabled and forced across all 19. Direct table grants to `anon` and `authenticated` are zero.
+- Supabase advisor last reported no critical security findings and no warning-severity findings after policy consolidation. Informational unused-index notices may remain because the new tables have not yet accumulated production query traffic.
+- Deployed `meetwave-api` Edge Function, version 5, status ACTIVE. The function performs its own Tikora Auth user verification because the MeetWave project does not issue Tikora access tokens. It does not trust a client-supplied user ID.
+- Deployed a separate Render static site `meetwave-web` at https://meetwave-web.onrender.com; its first deploy is LIVE. Auto-deploy is disabled, so the latest source branch changes still require a deploy after merge.
+- Added a responsive web dashboard with Tikora sign-in, meeting create/schedule/join, meeting code lookup, chat, polls, Q&A, participant management, secure email invitation links, waiting-room admission, co-host promotion, hand raising and reactions.
+- Added a new CI workflow for API tests, frontend syntax/smoke checks and Edge Function type-checking. Its final branch/PR result must be checked before merge.
+
+### Current production blockers
+
+1. LiveKit environment secrets are not configured in the MeetWave project. The API deliberately returns a media-not-configured response instead of issuing fake tokens. Real audio/video, screen sharing, recording and media reconnection remain unverified.
+2. The Supabase project is on the organization's Free plan. It is an isolated development/staging project, not yet an enterprise production database with an approved paid plan, backup/restore rehearsal and production operations agreement.
+3. The Render API Blueprint plan failed with `need_payment_info` for its Starter service. No Render API service was created. The Supabase Edge Function currently serves the API.
+4. The Render static site is live from an earlier branch commit, but auto-deploy is disabled. Latest invitation/host-control frontend changes need a post-merge deploy.
+5. The Node API service package still requires a dedicated database connection string, verified Tikora JWT issuer/JWKS configuration and provider secrets before it can be deployed as a Render service. These values were not invented or copied into source.
+6. The current Edge API has no external email delivery provider, signed outgoing webhook delivery, distributed rate limiter, organization/tenant administration, recording Egress lifecycle, captions/transcription/AI, calendar integration or SSO/SCIM.
+7. The Edge API CORS allowlist currently contains the deployed Render origin and local development origins. A future custom MeetWave domain must be added deliberately.
+8. No real two-account authenticated browser test, provider-backed media test, load/concurrency test, penetration test, disaster-recovery rehearsal or mobile device matrix has passed.
+
+### Current phase status
+
+| Phase | Current status |
+|---|---|
+| 01 — Repository/infrastructure audit | Complete for initial scope; deeper feature audit remains |
+| 02 — Independent repository/architecture | Complete foundation; independent Supabase project exists |
+| 03 — CI/CD and engineering standards | CI added; final checks and branch protection review pending |
+| 04 — Tikora integration contracts | Draft contract and live Tikora Auth validation implemented; signed webhooks remain |
+| 05 — Database | Separate MeetWave schema deployed; production backup/restore and full migration replay not accepted |
+| 06 — Authentication/authorization | Tikora Auth verification and role checks implemented; security testing pending |
+| 07 — Backend/API | Core meeting and collaboration actions implemented; operational controls incomplete |
+| 08 — LiveKit/media | Blocked on verified server-side LiveKit secrets and provider tests |
+| 09 — Web frontend | Dashboard deployed; latest branch changes need redeploy and UX acceptance |
+| 10 — Audio/video/screen share | Client integration present; real media not configured or tested |
+| 11 — Participants/chat/Q&A/polls | Core API/UI foundations present; realtime and multi-user tests pending |
+| 12 — Scheduling/invitations | Scheduling and secure email-token invitation acceptance implemented; email delivery/calendar integration pending |
+| 13 — Breakouts/collaboration | Breakout room metadata and assignment actions present; actual media room switching and whiteboard collaboration incomplete |
+| 14 — Recording/storage/playback | Not complete; metadata schema only |
+| 15 — Webinars/classrooms | Webinar registration schema/actions started; full webinar operations incomplete |
+| 16 — Captions/transcription/AI | Not implemented/verified |
+| 17 — Enterprise settings/admin | Meeting controls present; enterprise administration, SSO/SCIM and audit exports incomplete |
+| 18 — Tikora integration/entitlements | Tikora Auth federation foundation present; notifications, social graph and subscription entitlements incomplete |
+| 19 — Security/performance/E2E QA | Advisor warnings cleared; real end-to-end and load/security acceptance pending |
+| 20 — Merge/deploy/production verification | PRs #5 and #6 merged; next feature PR and latest web deploy pending; production release not accepted |
+
+A green Edge Function deployment, database migration or static-site deploy is not evidence of full Zoom parity or production acceptance. Do not mark phases 08–20 complete until their specific acceptance tests pass.
