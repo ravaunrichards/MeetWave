@@ -81,11 +81,16 @@ function WhiteboardCanvas({ board, canEdit, onSave }: {
   const canvasRef = useRef<HTMLCanvasElement | null>(null)
   const activeStroke = useRef<WhiteboardStroke | null>(null)
   const [saving, setSaving] = useState(false)
+  const [saveError, setSaveError] = useState('')
   const [color, setColor] = useState('#1d4ed8')
   const [width, setWidth] = useState(4)
   const [strokes, setStrokes] = useState<WhiteboardStroke[]>(() =>
     Array.isArray(board.document.strokes) ? board.document.strokes as WhiteboardStroke[] : []
   )
+
+  useEffect(() => {
+    setStrokes(Array.isArray(board.document.strokes) ? board.document.strokes as WhiteboardStroke[] : [])
+  }, [board.id, board.updated_at])
 
   useEffect(() => {
     const canvas = canvasRef.current
@@ -145,14 +150,18 @@ function WhiteboardCanvas({ board, canEdit, onSave }: {
     const next = [...strokes, stroke]
     setStrokes(next)
     setSaving(true)
+    setSaveError('')
     try { await onSave({ ...board.document, strokes: next, canvas: { width: 1200, height: 700 } }) }
+    catch { setSaveError('Your drawing could not be saved. Try again.') }
     finally { setSaving(false) }
   }
 
   const changeStrokes = async (next: WhiteboardStroke[]) => {
     setStrokes(next)
     setSaving(true)
+    setSaveError('')
     try { await onSave({ ...board.document, strokes: next, canvas: { width: 1200, height: 700 } }) }
+    catch { setSaveError('Your drawing could not be saved. Try again.') }
     finally { setSaving(false) }
   }
 
@@ -178,6 +187,7 @@ function WhiteboardCanvas({ board, canEdit, onSave }: {
         onPointerUp={() => void finishStroke()}
         onPointerCancel={() => void finishStroke()}
       />
+      {saveError && <small role="alert">{saveError}</small>}
       {!canEdit && <small>View only · a host, co-host or presenter can edit this board.</small>}
     </article>
   )
