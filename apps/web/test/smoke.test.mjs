@@ -29,3 +29,9 @@ test("embedded Tikora authentication uses exact-origin postMessage and in-memory
   assert.match(app, /event\.origin !== parentOrigin/);
   assert.doesNotMatch(app, /localStorage\.setItem\([^\n]*(access_token|refresh_token)/i);
 });
+
+test("waiting-room admission and reactions are exposed to the meeting client", () => {
+  assert.match(app, /get_waiting_status/);
+  assert.match(app, /list_reactions/);
+  assert.match(app, /send_reaction/);
+});

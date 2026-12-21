@@ -25,7 +25,7 @@ Tikora remains the main social platform. MeetWave is the meeting feature only. T
 
 ## Implemented API and UI foundations
 
-Meeting creation/listing/retrieval, meeting-code joining, scheduling, secure email-token invitations, participant access, host settings, waiting-room admission, participant removal, co-host promotion, chat, polls/voting, Q&A/moderation, breakout-room metadata/assignment, hand raise and reactions.
+Meeting creation/listing/retrieval, meeting-code joining, scheduling, secure email-token invitations, participant access, host settings, waiting-room admission, participant removal with LiveKit room eviction when configured, co-host promotion, chat policy, polls/voting, Q&A/moderation, breakout-room metadata/assignment, hand raise, reaction feed and waiting-room admission polling.
 
 The frontend includes Tikora sign-in, dashboard, meeting creation/scheduling, meeting room, participant list, chat, polls and Q&A. Audio/video and screen sharing connect through LiveKit when valid server-side credentials are configured.
 
