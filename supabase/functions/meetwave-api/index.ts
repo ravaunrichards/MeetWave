@@ -214,7 +214,8 @@ async function dispatch(action: string, input: Record<string, unknown>, subject:
     }
     case "join_meeting": return await joinMeeting(meetingId, subject);
     case "end_meeting": {
-      await requireHost(meetingId, subject);
+      const actorRole = await requireHost(meetingId, subject);
+      if (actorRole !== "host") throw new ApiError(403, "HOST_REQUIRED", "Only the meeting host can end the meeting for everyone");
       const meeting = await getMeeting(meetingId);
       await livekitAdminRequest("DeleteRoom", { room: meeting.meeting_code }, meeting.meeting_code);
       const { data, error } = await db.from("mw_meetings").update({ status: "ended", ended_at: new Date().toISOString() }).eq("id", meetingId).select("*").single();
@@ -237,8 +238,9 @@ async function dispatch(action: string, input: Record<string, unknown>, subject:
       await requireHost(meetingId, subject);
       const target = requireString(input.userSubject, "userSubject", 255);
       const status = action === "admit_participant" ? "admitted" : "denied";
-      const { error } = await db.from("mw_waiting_room").update({ status, reviewed_by: subject, reviewed_at: new Date().toISOString() }).eq("meeting_id", meetingId).eq("user_subject", target);
+      const { data: waitingRequest, error } = await db.from("mw_waiting_room").update({ status, reviewed_by: subject, reviewed_at: new Date().toISOString() }).eq("meeting_id", meetingId).eq("user_subject", target).eq("status", "waiting").select("user_subject").maybeSingle();
       if (error) throw new ApiError(500, "DATABASE_ERROR", "Unable to update waiting room");
+      if (!waitingRequest) throw new ApiError(404, "WAITING_REQUEST_NOT_FOUND", "No pending waiting-room request exists for that participant");
       if (status === "admitted") {
         await db.from("mw_meeting_access").upsert({ meeting_id: meetingId, user_subject: target, role: "participant" }, { onConflict: "meeting_id,user_subject" });
         await db.from("mw_participants").upsert({ meeting_id: meetingId, user_subject: target, role: "participant", status: "invited" }, { onConflict: "meeting_id,user_subject" });
@@ -284,6 +286,8 @@ async function dispatch(action: string, input: Record<string, unknown>, subject:
       if (target === subject) throw new ApiError(400, "INVALID_TARGET", "Use end meeting or leave meeting for your own session");
       const meeting = await getMeeting(meetingId);
       await livekitAdminRequest("RemoveParticipant", { room: meeting.meeting_code, identity: target }, meeting.meeting_code);
+      const targetRole = await meetingRole(meetingId, target);
+      if (!targetRole || targetRole === "host" || (await meetingRole(meetingId, subject)) === "co_host" && targetRole === "co_host") throw new ApiError(403, "INVALID_TARGET", "You cannot remove this meeting role");
       const { error } = await db.from("mw_participants").update({ status: "removed", updated_at: new Date().toISOString() }).eq("meeting_id", meetingId).eq("user_subject", target);
       if (error) throw new ApiError(500, "DATABASE_ERROR", "Unable to remove participant");
       await db.from("mw_meeting_access").delete().eq("meeting_id", meetingId).eq("user_subject", target);
@@ -291,7 +295,8 @@ async function dispatch(action: string, input: Record<string, unknown>, subject:
       return { removed: true };
     }
     case "promote_cohost": {
-      await requireHost(meetingId, subject);
+      const actorRole = await requireHost(meetingId, subject);
+      if (actorRole !== "host") throw new ApiError(403, "HOST_REQUIRED", "Only the meeting host can appoint co-hosts");
       const target = requireString(input.userSubject, "userSubject", 255);
       if (target === subject) throw new ApiError(400, "INVALID_TARGET", "You are already the meeting host");
       const { data, error } = await db.from("mw_meeting_access").update({ role: "co_host" }).eq("meeting_id", meetingId).eq("user_subject", target).select("*").maybeSingle();
@@ -325,6 +330,8 @@ async function dispatch(action: string, input: Record<string, unknown>, subject:
       const role = await meetingRole(meetingId, subject);
       if (!role) throw new ApiError(403, "ACCESS_DENIED", "Meeting membership is required");
       const message = requireString(input.message, "message", 4000);
+      const { data: settings } = await db.from("mw_meeting_settings").select("participant_chat").eq("meeting_id", meetingId).maybeSingle();
+      if (settings?.participant_chat === "disabled" || settings?.participant_chat === "host_only" && role !== "host" && role !== "co_host") throw new ApiError(403, "CHAT_RESTRICTED", "The host has restricted meeting chat");
       const { data, error } = await db.from("mw_meeting_messages").insert({ meeting_id: meetingId, sender_subject: subject, message }).select("*").single();
       if (error) throw new ApiError(500, "DATABASE_ERROR", "Unable to send message");
       return { message: data };
@@ -346,7 +353,7 @@ async function dispatch(action: string, input: Record<string, unknown>, subject:
     case "vote_poll": {
       const pollId = requireString(input.pollId, "pollId", 64);
       const { data: poll, error: pollError } = await db.from("mw_polls").select("*").eq("id", pollId).eq("meeting_id", meetingId).single();
-      if (pollError || !poll || poll.status !== "open") throw new ApiError(404, "POLL_NOT_OPEN", "Poll is not open");
+      if (pollError || !poll || poll.status !== "open" || poll.closes_at && new Date(poll.closes_at).getTime() <= Date.now()) throw new ApiError(404, "POLL_NOT_OPEN", "Poll is not open");
       if (!await meetingRole(meetingId, subject)) throw new ApiError(403, "ACCESS_DENIED", "Meeting membership is required");
       const choices = Array.isArray(input.options) ? input.options : [input.option];
       if (!choices.length || (!poll.multiple_choice && choices.length !== 1) || choices.some((x: any) => !Number.isInteger(x) || x < 0 || x >= poll.options.length)) throw new ApiError(400, "INVALID_VOTE", "Invalid poll option selection");
@@ -403,6 +410,10 @@ async function dispatch(action: string, input: Record<string, unknown>, subject:
       const webinarId = requireString(input.webinarId, "webinarId", 64);
       const { data: webinar, error: werr } = await db.from("mw_webinars").select("*").eq("id", webinarId).maybeSingle();
       if (werr || !webinar) throw new ApiError(404, "WEBINAR_NOT_FOUND", "Webinar not found");
+      if (webinar.attendee_limit) {
+        const { count } = await db.from("mw_webinar_registrations").select("*", { count: "exact", head: true }).eq("webinar_id", webinarId).in("status", ["pending","approved"]);
+        if ((count ?? 0) >= webinar.attendee_limit) throw new ApiError(409, "WEBINAR_FULL", "Webinar registration limit has been reached");
+      }
       const displayName = requireString(input.displayName, "displayName", 120);
       const { data, error } = await db.from("mw_webinar_registrations").insert({ webinar_id: webinarId, user_subject: subject, display_name: displayName, status: webinar.approval_required ? "pending" : "approved" }).select("*").single();
       if (error) throw new ApiError(409, "REGISTRATION_FAILED", "Registration could not be completed");
@@ -421,6 +432,8 @@ async function dispatch(action: string, input: Record<string, unknown>, subject:
       const target = requireString(input.userSubject, "userSubject", 255);
       const room = await db.from("mw_breakout_rooms").select("id").eq("id", roomId).eq("meeting_id", meetingId).maybeSingle();
       if (!room.data) throw new ApiError(404, "BREAKOUT_NOT_FOUND", "Breakout room not found");
+      const participant = await db.from("mw_meeting_access").select("user_subject").eq("meeting_id", meetingId).eq("user_subject", target).maybeSingle();
+      if (!participant.data) throw new ApiError(404, "PARTICIPANT_NOT_FOUND", "Only meeting participants can be assigned to breakout rooms");
       const { error } = await db.from("mw_breakout_assignments").upsert({ room_id: roomId, user_subject: target, assigned_by: subject }, { onConflict: "room_id,user_subject" });
       if (error) throw new ApiError(500, "DATABASE_ERROR", "Unable to assign participant");
       return { assigned: true };
