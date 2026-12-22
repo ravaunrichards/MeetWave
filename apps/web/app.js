@@ -49,8 +49,7 @@ async function signIn(e) {
   e.preventDefault(); $("authError").textContent="";
   const {error}=await auth.auth.signInWithPassword({email:$("email").value.trim(),password:$("password").value});
   if(error){$("authError").textContent=error.message;return;}
-  updateMediaControls();
-await boot();
+  await boot();
 }
 async function processDeepLink(){const query=new URLSearchParams(location.search);const inviteToken=query.get("invite");const queryMeeting=query.get("meeting");if(inviteToken){try{const accepted=await api("accept_invitation",{inviteToken});history.replaceState({}, "", location.pathname+"?meeting="+accepted.meetingId);await openMeeting(accepted.meetingId);}catch(e){toast(e.message);}}else if(queryMeeting){await openMeeting(queryMeeting);}}
 async function boot() {
@@ -214,4 +213,5 @@ $("handBtn").addEventListener("click",async()=>{if(!currentMeeting)return;try{ha
 $("reactBtn").addEventListener("click",async()=>{if(!currentMeeting)return;const reaction=prompt("Choose a reaction: 👍 👏 ❤️ 😂 😮 🎉 👎","👏");if(!reaction)return;try{await api("send_reaction",{meetingId:currentMeeting.id,reaction});toast("Reaction sent.");await refreshRoom();}catch(e){toast(e.message);}});
 $("newPoll").addEventListener("click",async()=>{if(!currentMeeting)return;const question=prompt("Poll question");if(!question)return;const opts=prompt("Enter options separated by commas");if(!opts)return;try{await api("create_poll",{meetingId:currentMeeting.id,question,options:opts.split(",").map(x=>x.trim()),publish:true});await refreshRoom();}catch(e){toast(e.message);}});
 window.addEventListener("popstate",()=>{const id=new URLSearchParams(location.search).get("meeting");if(id)openMeeting(id);});
+updateMediaControls();
 await boot();
