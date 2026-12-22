@@ -11,11 +11,24 @@ test("web app contains the authenticated dashboard and meeting room surfaces", (
   }
 });
 
-test("web app calls the independent MeetWave Edge API with separate public keys", () => {
-  assert.match(app, /const MEETWAVE_URL = "https:\/\/phdnmwkyycstykjxocsr\.supabase\.co"/);
+test("web app uses the shared TIKORA Supabase project for the MeetWave Edge API", () => {
+  assert.match(app, /const TIKORA_URL = "https:\/\/wqakxkumflxptmhwktoz\.supabase\.co"/);
+  assert.match(app, /const MEETWAVE_EDGE_API_URL = TIKORA_URL \+ "\/functions\/v1\/meetwave-api"/);
   assert.match(app, /functions\/v1\/meetwave-api/);
   assert.match(app, /sb_publishable_GFKf1lypvIpL92Ao-CLj2Q_Y_loD2SV/);
-  assert.match(app, /sb_publishable_Arix6Seg3zyPE5cn6Hb0lA_lbh_6sLd/);
+  assert.doesNotMatch(app, /phdnmwkyycstykjxocsr|sb_publishable_Arix6Seg3zyPE5cn6Hb0lA_lbh_6sLd/);
+});
+
+test("camera, microphone, and screen sharing require explicit user actions", () => {
+  for (const id of ["mediaPermissionPanel", "enableAllMedia", "enableMic", "enableCamera"]) {
+    assert.match(html, new RegExp('id="' + id + '"'));
+  }
+  assert.match(app, /room\.localParticipant\.enableCameraAndMicrophone\(\)/);
+  assert.match(app, /room\.localParticipant\.setMicrophoneEnabled\(true\)/);
+  assert.match(app, /room\.localParticipant\.setCameraEnabled\(true\)/);
+  assert.match(app, /setScreenShareEnabled\(true\)/);
+  const connect = app.slice(app.indexOf("async function connectLiveKit"), app.indexOf("async function refreshRoom"));
+  assert.doesNotMatch(connect, /enableCameraAndMicrophone/);
 });
 
 test("browser bundle does not contain server-side secrets", () => {
