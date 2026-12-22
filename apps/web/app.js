@@ -2,14 +2,11 @@ import { createClient } from "https://cdn.jsdelivr.net/npm/@supabase/supabase-js
 
 const TIKORA_URL = "https://wqakxkumflxptmhwktoz.supabase.co";
 const TIKORA_KEY = "sb_publishable_GFKf1lypvIpL92Ao-CLj2Q_Y_loD2SV";
-const MEETWAVE_URL = "https://phdnmwkyycstykjxocsr.supabase.co";
-const MEETWAVE_KEY = "sb_publishable_Arix6Seg3zyPE5cn6Hb0lA_lbh_6sLd";
-const MEETWAVE_EDGE_API_URL = MEETWAVE_URL + "/functions/v1/meetwave-api";
-const TIKORA_GATEWAY_MEETWAVE_URL = "https://tikora-api-gateway-v2-qec5.onrender.com/v1/meetwave";
+const MEETWAVE_EDGE_API_URL = TIKORA_URL + "/functions/v1/meetwave-api";
 const auth = createClient(TIKORA_URL, TIKORA_KEY, { auth: { persistSession: true, autoRefreshToken: true } });
 const parentOrigin = new URLSearchParams(location.search).get("parentOrigin");
 const embeddedInTikora = window.parent !== window && !!parentOrigin;
-const API_URL = embeddedInTikora ? TIKORA_GATEWAY_MEETWAVE_URL : MEETWAVE_EDGE_API_URL;
+const API_URL = MEETWAVE_EDGE_API_URL;
 let parentToken = null;
 let session = null, currentMeeting = null, currentRole = null, room = null, micEnabled = true, cameraEnabled = true, handRaised = false, refreshTimer = null;
 function requestParentToken() {
@@ -34,7 +31,7 @@ async function api(action, payload={}, idem=null) {
   const sharedToken = embeddedInTikora ? await requestParentToken() : null;
   const { data } = await auth.auth.getSession(); const token = sharedToken || data.session?.access_token;
   if (!token) throw new Error("Your Tikora session expired. Please sign in again.");
-  const headers = { "Content-Type":"application/json", "apikey":MEETWAVE_KEY, "Authorization":"Bearer "+token };
+  const headers = { "Content-Type":"application/json", "apikey":TIKORA_KEY, "Authorization":"Bearer "+token };
   if (idem) headers["Idempotency-Key"] = idem;
   const r = await fetch(API_URL, { method:"POST", headers, body:JSON.stringify({action,...payload}) });
   const body = await r.json().catch(()=>({error:{message:"Invalid API response"}}));
