@@ -8,7 +8,7 @@ const parentOrigin = new URLSearchParams(location.search).get("parentOrigin");
 const embeddedInTikora = window.parent !== window && !!parentOrigin;
 const API_URL = MEETWAVE_EDGE_API_URL;
 let parentToken = null;
-let session = null, currentMeeting = null, currentRole = null, room = null, micEnabled = true, cameraEnabled = true, handRaised = false, refreshTimer = null;
+let session = null, currentMeeting = null, currentRole = null, room = null, micEnabled = false, cameraEnabled = false, handRaised = false, refreshTimer = null;
 function requestParentToken() {
   if (!embeddedInTikora) return Promise.resolve(null);
   return new Promise(resolve => {
@@ -96,16 +96,65 @@ async function openMeeting(id) {
     refreshTimer=setInterval(refreshRoom,4000);
   } catch(e){toast(e.message);if(e.message.includes("session")){await auth.auth.signOut();boot();}}
 }
+function updateMediaControls() {
+  $("micBtn").classList.toggle("off",!micEnabled);
+  $("micBtn").querySelector("small").textContent=micEnabled?"Mute":"Start mic";
+  $("camBtn").classList.toggle("off",!cameraEnabled);
+  $("camBtn").querySelector("small").textContent=cameraEnabled?"Stop video":"Start camera";
+}
+function mediaErrorMessage(error, device) {
+  const name=error?.name||"";
+  if(name==="NotAllowedError"||name==="PermissionDeniedError") return device+" access was blocked. Select the lock/site-controls icon beside the address bar, allow "+device.toLowerCase()+" access, then try again.";
+  if(name==="NotFoundError"||name==="DevicesNotFoundError") return "No "+device.toLowerCase()+" was found. Connect or enable a device and try again.";
+  if(name==="NotReadableError"||name==="TrackStartError") return device+" is busy or unavailable. Close other apps using it and try again.";
+  if(name==="SecurityError") return "Device access requires a secure HTTPS page. Open MeetWave using its secure website address.";
+  return error?.message||device+" could not be enabled.";
+}
+function updateMediaStatus(message) { $("mediaPermissionStatus").textContent=message; }
+function renderLocalMedia() {
+  if(!room)return;
+  for(const pub of room.localParticipant.videoTrackPublications.values()){
+    if(pub.track){const el=pub.track.attach();el.className="local-track";el.autoplay=true;el.playsInline=true;$("videoGrid").appendChild(el);}
+  }
+}
+async function enableAllMedia() {
+  if(!room)return toast("The media connection is not ready yet.");
+  try {
+    await room.localParticipant.enableCameraAndMicrophone();
+    micEnabled=true;cameraEnabled=true;updateMediaControls();renderLocalMedia();
+    updateMediaStatus("Microphone and camera are enabled. Use the controls below to mute or stop video.");
+    toast("Microphone and camera enabled.");
+  } catch(e) {
+    updateMediaStatus(mediaErrorMessage(e,"Camera or microphone"));
+    $("mediaPermissionHelp").textContent="If access was denied, change the site permissions in your browser settings and press Enable again.";
+    toast(mediaErrorMessage(e,"Camera or microphone"));
+  }
+}
+async function enableSingleMedia(device) {
+  if(!room)return toast("The media connection is not ready yet.");
+  const isMic=device==="microphone";
+  try {
+    if(isMic){await room.localParticipant.setMicrophoneEnabled(true);micEnabled=true;}
+    else {await room.localParticipant.setCameraEnabled(true);cameraEnabled=true;renderLocalMedia();}
+    updateMediaControls();
+    updateMediaStatus((isMic?"Microphone":"Camera")+" enabled. You can change it at any time using the meeting controls.");
+  } catch(e) {
+    const message=mediaErrorMessage(e,isMic?"Microphone":"Camera");
+    updateMediaStatus(message);$("mediaPermissionHelp").textContent="Allow access in your browser's site settings, then try again.";toast(message);
+  }
+}
 async function connectLiveKit(joined) {
   try {
-    const {Room,RoomEvent,Track}=await import("https://cdn.jsdelivr.net/npm/livekit-client/dist/livekit-client.esm.mjs");
+    const {Room,RoomEvent}=await import("https://cdn.jsdelivr.net/npm/livekit-client/dist/livekit-client.esm.mjs");
     room=new Room({adaptiveStream:true,dynacast:true});
-    room.on(RoomEvent.TrackSubscribed,(track,publication,participant)=>{const el=track.attach();el.className="remote-track";$("videoGrid").appendChild(el);});
+    room.on(RoomEvent.TrackSubscribed,(track,publication,participant)=>{const el=track.attach();el.className="remote-track";el.autoplay=true;el.playsInline=true;$("videoGrid").appendChild(el);});
     room.on(RoomEvent.TrackUnsubscribed,track=>track.detach().forEach(el=>el.remove()));
+    room.on(RoomEvent.Disconnected,()=>{micEnabled=false;cameraEnabled=false;updateMediaControls();});
     await room.connect(joined.livekitUrl,joined.token);
-    await room.localParticipant.enableCameraAndMicrophone();
-    $("videoGrid").innerHTML="";
-    for(const pub of room.localParticipant.videoTrackPublications.values()){if(pub.track){const el=pub.track.attach();$("videoGrid").appendChild(el);}}
+    $("videoGrid").innerHTML="<div class='video-placeholder'><div class='avatar big'>"+escapeHtml(($("profileName").textContent||"Y")[0])+"</div><b>"+escapeHtml($("profileName").textContent||"You")+"</b><span>Turn on your camera to share video</span></div>";
+    show("mediaPermissionPanel");
+    updateMediaControls();
+    updateMediaStatus("Connected to the meeting. Choose which devices to allow; your browser will request permission.");
   } catch(e){$("mediaNotice").textContent="Media connection failed: "+e.message;show("mediaNotice");}
 }
 async function refreshRoom() {
@@ -156,11 +205,13 @@ document.querySelectorAll("[data-tab]").forEach(b=>b.addEventListener("click",()
 $("copyInvite").addEventListener("click",async()=>{const email=prompt("Enter the invitee email address");if(!email)return;try{const r=await api("create_invitation",{meetingId:currentMeeting.id,email});const link=location.origin+location.pathname+"?invite="+encodeURIComponent(r.inviteToken);await navigator.clipboard.writeText(link);toast("Secure invitation link copied. It is intended for "+email+".");}catch(e){toast(e.message);}});
 $("endMeeting").addEventListener("click",async()=>{if(!confirm("End this meeting for everyone?"))return;try{await api("end_meeting",{meetingId:currentMeeting.id});if(room){room.disconnect();room=null;}currentMeeting=null;switchView("meetings");await loadMeetings();}catch(e){toast(e.message);}});
 $("leaveBtn").addEventListener("click",()=>{if(room){room.disconnect();room=null;}currentMeeting=null;if(refreshTimer)clearInterval(refreshTimer);switchView("meetings");});
-$("micBtn").addEventListener("click",async()=>{micEnabled=!micEnabled;if(room)await room.localParticipant.setMicrophoneEnabled(micEnabled);$("micBtn").classList.toggle("off",!micEnabled);$("micBtn").querySelector("small").textContent=micEnabled?"Mute":"Unmute";});
-$("camBtn").addEventListener("click",async()=>{cameraEnabled=!cameraEnabled;if(room)await room.localParticipant.setCameraEnabled(cameraEnabled);$("camBtn").classList.toggle("off",!cameraEnabled);$("camBtn").querySelector("small").textContent=cameraEnabled?"Stop video":"Start video";});
-$("shareBtn").addEventListener("click",async()=>{if(!room)return toast("Media is not connected.");try{await room.localParticipant.setScreenShareEnabled(true);}catch(e){toast(e.message);}});
+$("micBtn").addEventListener("click",async()=>{if(!room)return toast("Media is not connected.");try{const next=!micEnabled;await room.localParticipant.setMicrophoneEnabled(next);micEnabled=next;updateMediaControls();updateMediaStatus(next?"Microphone is on.":"Microphone is muted.");}catch(e){toast(mediaErrorMessage(e,"Microphone"));updateMediaStatus(mediaErrorMessage(e,"Microphone"));}});
+$("camBtn").addEventListener("click",async()=>{if(!room)return toast("Media is not connected.");try{const next=!cameraEnabled;await room.localParticipant.setCameraEnabled(next);cameraEnabled=next;updateMediaControls();if(next)renderLocalMedia();updateMediaStatus(next?"Camera is on.":"Camera is off.");}catch(e){toast(mediaErrorMessage(e,"Camera"));updateMediaStatus(mediaErrorMessage(e,"Camera"));}});
+$("enableAllMedia").addEventListener("click",enableAllMedia);$("enableMic").addEventListener("click",()=>enableSingleMedia("microphone"));$("enableCamera").addEventListener("click",()=>enableSingleMedia("camera"));
+$("shareBtn").addEventListener("click",async()=>{if(!room)return toast("Media is not connected.");try{await room.localParticipant.setScreenShareEnabled(true);toast("Screen sharing started. Use your browser or operating-system sharing bar to stop it.");}catch(e){toast(mediaErrorMessage(e,"Screen sharing"));}});
 $("handBtn").addEventListener("click",async()=>{if(!currentMeeting)return;try{handRaised=!handRaised;await api("raise_hand",{meetingId:currentMeeting.id,raised:handRaised});$("handBtn").querySelector("small").textContent=handRaised?"Lower hand":"Raise hand";await refreshRoom();}catch(e){toast(e.message);}});
 $("reactBtn").addEventListener("click",async()=>{if(!currentMeeting)return;const reaction=prompt("Choose a reaction: 👍 👏 ❤️ 😂 😮 🎉 👎","👏");if(!reaction)return;try{await api("send_reaction",{meetingId:currentMeeting.id,reaction});toast("Reaction sent.");await refreshRoom();}catch(e){toast(e.message);}});
 $("newPoll").addEventListener("click",async()=>{if(!currentMeeting)return;const question=prompt("Poll question");if(!question)return;const opts=prompt("Enter options separated by commas");if(!opts)return;try{await api("create_poll",{meetingId:currentMeeting.id,question,options:opts.split(",").map(x=>x.trim()),publish:true});await refreshRoom();}catch(e){toast(e.message);}});
 window.addEventListener("popstate",()=>{const id=new URLSearchParams(location.search).get("meeting");if(id)openMeeting(id);});
+updateMediaControls();
 await boot();
