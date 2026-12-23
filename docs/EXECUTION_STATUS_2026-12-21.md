@@ -156,3 +156,25 @@ A green Edge Function deployment, database migration or static-site deploy is no
 - Added a participant waiting-status endpoint so waiting users automatically resume the meeting after host admission.
 - Added a meeting reaction feed to the room UI.
 - These controls are implemented but provider-backed LiveKit behavior remains untested until the correct server credentials are configured.
+
+
+### Security patch — LiveKit eviction authorization order
+
+- Deployed MeetWave Edge Function version 13 after moving target-role authorization ahead of LiveKit RoomService eviction.
+- A regression test verifies that host/co-host authorization completes before provider-side participant removal.
+- Repository synchronization and CI for PR #9 are pending; the live function has already received the correction.
+
+
+### Final verified execution update — 21 December 2026
+
+- MeetWave PR #9 merged. The LiveKit participant eviction authorization-order regression fix is in the main repository and deployed Edge Function version 13.
+- Tikora PR #333 merged. The independent MeetWave web workspace is now launched from Tikora through an exact-origin, exact-iframe-source, in-memory access-token bridge.
+- Tikora PR #333 CI: frontend build passed, responsive browser smoke passed, Android APK build passed.
+- MeetWave PR #9 CI: prototype tests, API tests, standalone web build, Deno Edge Function type-check and edge/web verification passed.
+- Render static site `meetwave-web` deployment for main commit `631f33addeecf273e56d9791cd42b03db21abc3f` is LIVE.
+- Supabase MeetWave Edge Function `meetwave-api` is ACTIVE at version 13.
+- Supabase advisor: zero critical security findings, zero warning-severity findings and zero health warning findings at final check.
+- Live database: 19 MeetWave-owned tables; 19/19 have RLS enabled and forced; no direct table grants to anon/authenticated; transactional functions are not executable by anon/authenticated.
+- No LiveKit provider secrets were configured, so no real audio/video, screen-share, Egress recording, or provider-side multi-user media acceptance has been claimed.
+
+The complete Zoom-parity roadmap remains a target, not a completed product certification. Production acceptance still requires the blocked media, recording, captions/AI, webinar, enterprise administration, SSO/SCIM, calendar, load/security and disaster-recovery phases.
