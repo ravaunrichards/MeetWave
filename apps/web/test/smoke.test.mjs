@@ -51,5 +51,5 @@ test("meeting history management controls are available and the list is bounded"
 test("meeting-list clearing is a personal hide operation rather than a shared meeting delete", () => {
   assert.match(app, /api\("hide_meetings"/);
   assert.match(app, /api\("restore_meetings"/);
-  assert.match(app, /does not delete or cancel shared meetings/i);
+  assert.match(app, /will not delete or cancel shared meetings/i);
 });
