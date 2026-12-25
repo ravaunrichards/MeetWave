@@ -38,7 +38,7 @@ test("waiting-room admission and reactions are exposed to the meeting client", (
 
 
 test("meeting history management controls are available and the list is bounded", () => {
-  for (const id of ["meetingSearch","meetingStatusFilter","meetingSort","selectAllMeetings","clearSelectedMeetings","clearAllMeetings","showHiddenMeetings","restoreSelectedMeetings","restoreAllMeetings"]) {
+  for (const id of ["meetingSearch","meetingStatusFilter","meetingSort","clearMeetingFilters","refreshMeetings","selectAllMeetings","clearSelectedMeetings","clearAllMeetings","showHiddenMeetings","restoreSelectedMeetings","restoreAllMeetings"]) {
     assert.match(html, new RegExp('id="' + id + '"'));
   }
   assert.match(html, /meeting-list-scroll/);
