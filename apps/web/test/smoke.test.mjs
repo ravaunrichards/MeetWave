@@ -11,11 +11,24 @@ test("web app contains the authenticated dashboard and meeting room surfaces", (
   }
 });
 
-test("standalone web client reuses the shared Tikora Supabase project for MeetWave API calls", () => {
+test("web app uses the shared TIKORA Supabase project for the MeetWave Edge API", () => {
   assert.match(app, /const TIKORA_URL = "https:\/\/wqakxkumflxptmhwktoz\.supabase\.co"/);
-  assert.match(app, /const API_URL = TIKORA_URL \+ "\/functions\/v1\/meetwave-api"/);
-  assert.match(app, /"apikey":TIKORA_KEY/);
-  assert.doesNotMatch(app, /phdnmwkyycstykjxocsr|MEETWAVE_URL|MEETWAVE_KEY/);
+  assert.match(app, /const MEETWAVE_EDGE_API_URL = TIKORA_URL \+ "\/functions\/v1\/meetwave-api"/);
+  assert.match(app, /functions\/v1\/meetwave-api/);
+  assert.match(app, /sb_publishable_GFKf1lypvIpL92Ao-CLj2Q_Y_loD2SV/);
+  assert.doesNotMatch(app, /phdnmwkyycstykjxocsr|sb_publishable_Arix6Seg3zyPE5cn6Hb0lA_lbh_6sLd/);
+});
+
+test("camera, microphone, and screen sharing require explicit user actions", () => {
+  for (const id of ["mediaPermissionPanel", "enableAllMedia", "enableMic", "enableCamera"]) {
+    assert.match(html, new RegExp('id="' + id + '"'));
+  }
+  assert.match(app, /room\.localParticipant\.enableCameraAndMicrophone\(\)/);
+  assert.match(app, /room\.localParticipant\.setMicrophoneEnabled\(true\)/);
+  assert.match(app, /room\.localParticipant\.setCameraEnabled\(true\)/);
+  assert.match(app, /setScreenShareEnabled\(true\)/);
+  const connect = app.slice(app.indexOf("async function connectLiveKit"), app.indexOf("async function refreshRoom"));
+  assert.doesNotMatch(connect, /enableCameraAndMicrophone/);
 });
 
 test("browser bundle does not contain server-side secrets", () => {
@@ -36,7 +49,6 @@ test("waiting-room admission and reactions are exposed to the meeting client", (
   assert.match(app, /send_reaction/);
 });
 
-
 test("meeting history management controls are available and the list is bounded", () => {
   for (const id of ["meetingSearch","meetingStatusFilter","meetingSort","clearMeetingFilters","refreshMeetings","selectAllMeetings","clearSelectedMeetings","clearAllMeetings","showHiddenMeetings","restoreSelectedMeetings","restoreAllMeetings"]) {
     assert.match(html, new RegExp('id="' + id + '"'));
@@ -52,4 +64,13 @@ test("meeting-list clearing is a personal hide operation rather than a shared me
   assert.match(app, /api\("hide_meetings"/);
   assert.match(app, /api\("restore_meetings"/);
   assert.match(app, /will not delete or cancel shared meetings/i);
+});
+
+test("meeting-list management preserves the existing explicit media permission workflow", () => {
+  for (const id of ["mediaPermissionPanel","enableAllMedia","enableMic","enableCamera"]) {
+    assert.match(html, new RegExp('id="' + id + '"'));
+  }
+  assert.match(app, /const MEETWAVE_EDGE_API_URL = TIKORA_URL/);
+  assert.match(app, /room\.localParticipant\.enableCameraAndMicrophone\(\)/);
+  assert.match(app, /setScreenShareEnabled\(true\)/);
 });
