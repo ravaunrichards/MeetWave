@@ -94,6 +94,8 @@ function renderMeetings(){
   $("allMeetingCards").innerHTML=rows.map(m=>card(m,true)).join("")||"<div class='empty'>"+empty+"</div>";
   $("meetingListCount").textContent=rows.length+" shown · "+meetingRows.length+" in this view";
   $("selectedMeetingCount").textContent=selectedMeetingIds.size+" selected";
+  $("clearSelectedMeetings").disabled=selectedMeetingIds.size===0;
+  $("restoreSelectedMeetings").disabled=selectedMeetingIds.size===0;
   $("meetingListTitle").textContent=showingHiddenMeetings?"Hidden meetings":"Your meetings";
   $("showHiddenMeetings").textContent=showingHiddenMeetings?"Back to meetings":"Hidden meetings";
   $("clearSelectedMeetings").classList.toggle("hidden",showingHiddenMeetings);
@@ -199,6 +201,8 @@ $("scheduleForm").addEventListener("submit",scheduleSubmit);$("chatForm").addEve
 $("meetingSearch").addEventListener("input",e=>{meetingSearch=e.target.value;renderMeetings();});
 $("meetingStatusFilter").addEventListener("change",e=>{meetingStatus=e.target.value;renderMeetings();});
 $("meetingSort").addEventListener("change",e=>{meetingSort=e.target.value;renderMeetings();});
+$("clearMeetingFilters").addEventListener("click",()=>{meetingSearch="";meetingStatus="all";meetingSort="newest";$("meetingSearch").value="";$("meetingStatusFilter").value="all";$("meetingSort").value="newest";renderMeetings();});
+$("refreshMeetings").addEventListener("click",()=>void loadMeetings(showingHiddenMeetings));
 $("selectAllMeetings").addEventListener("change",e=>{if(e.target.checked)filteredMeetings().forEach(m=>selectedMeetingIds.add(m.id));else filteredMeetings().forEach(m=>selectedMeetingIds.delete(m.id));renderMeetings();});
 $("clearSelectedMeetings").addEventListener("click",()=>void hideMeetings([...selectedMeetingIds]));
 $("clearAllMeetings").addEventListener("click",()=>void clearEntireMeetingList());
