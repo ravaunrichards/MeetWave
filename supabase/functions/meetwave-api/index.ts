@@ -256,17 +256,21 @@ async function dispatch(action: string, input: Record<string, unknown>, subject:
     case "hide_all_meetings":
     case "restore_all_meetings": {
       if (action === "hide_all_meetings") {
-        const { data: accessible, error } = await db.from("mw_meeting_access").select("meeting_id")
-          .eq("user_subject", subject).limit(1000);
-        if (error) throw new ApiError(500, "DATABASE_ERROR", "Unable to load your meeting memberships");
-        const ids = [...new Set((accessible ?? []).map((row: any) => String(row.meeting_id)))];
-        if (!ids.length) return { success:true, hiddenCount:0 };
-        const { error: writeError } = await db.from("mw_meeting_list_state").upsert(
-          ids.map(meeting_id => ({ user_subject:subject, meeting_id, hidden_at:new Date().toISOString() })),
-          { onConflict:"user_subject,meeting_id" },
-        );
-        if (writeError) throw new ApiError(500, "DATABASE_ERROR", "Unable to clear your meeting list");
-        return { success:true, hiddenCount:ids.length };
+        let hiddenCount = 0;
+        for (let offset = 0; ; offset += 1000) {
+          const { data: accessible, error } = await db.from("mw_meeting_access").select("meeting_id")
+            .eq("user_subject", subject).order("meeting_id").range(offset, offset + 999);
+          if (error) throw new ApiError(500, "DATABASE_ERROR", "Unable to load your meeting memberships");
+          if (!accessible?.length) break;
+          const { error: writeError } = await db.from("mw_meeting_list_state").upsert(
+            accessible.map((row: any) => ({ user_subject:subject, meeting_id:String(row.meeting_id), hidden_at:new Date().toISOString() })),
+            { onConflict:"user_subject,meeting_id" },
+          );
+          if (writeError) throw new ApiError(500, "DATABASE_ERROR", "Unable to clear your meeting list");
+          hiddenCount += accessible.length;
+          if (accessible.length < 1000) break;
+        }
+        return { success:true, hiddenCount };
       }
       const { data, error } = await db.from("mw_meeting_list_state").delete()
         .eq("user_subject", subject).select("meeting_id");
