@@ -4,3 +4,20 @@
 .reaction-feed span{display:grid;place-items:center;width:28px;height:28px;border-radius:50%;background:#ffffff18;font-size:16px}
 
 .media-permission-panel{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px;margin:0 0 12px;padding:14px 16px;border:1px solid #607cae55;border-radius:12px;background:#1b2b47;color:#fff}.media-permission-copy{display:grid;gap:5px;min-width:190px;flex:1}.media-permission-copy b{font-size:12px}.media-permission-copy span,.media-permission-help{font-size:10px;line-height:1.5;color:#b8c8e2}.media-permission-actions{display:flex;gap:7px;flex-wrap:wrap}.media-permission-actions .btn{font-size:10px;padding:9px 11px}.media-permission-help{width:100%;margin:0}.local-track,.remote-track{width:100%;height:100%;min-height:180px;max-height:520px;object-fit:cover;border-radius:12px;background:#0b1424}@media(max-width:760px){.media-permission-panel{align-items:stretch}.media-permission-actions{width:100%}.media-permission-actions .btn{flex:1}}
+
+/* Meeting cards stay within a fixed viewport and scroll independently. */
+.meeting-cards.meeting-list-scroll{display:grid;grid-auto-rows:max-content;align-content:start;max-height:clamp(230px,48vh,520px);overflow-y:auto;overflow-x:hidden;overscroll-behavior:contain;scrollbar-gutter:stable;padding:2px 6px 8px 2px}
+.meeting-management-toolbar{display:grid;grid-template-columns:minmax(0,1.5fr) repeat(2,minmax(130px,.65fr));gap:10px;margin:16px 0 10px}
+.meeting-management-toolbar input,.meeting-management-toolbar select{width:100%;min-width:0;min-height:42px;padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:#fff;color:#17233a}
+.meeting-management-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:0 0 12px}
+.meeting-management-actions button{padding:9px 12px;font-size:11px}
+.meeting-management-actions button:disabled{opacity:.45;cursor:not-allowed}
+.select-all-label{display:flex;align-items:center;gap:7px;color:var(--muted);font-size:11px;font-weight:700}
+.select-all-label input,.meeting-select input{width:16px;height:16px;accent-color:var(--blue)}
+.meeting-list-count{margin-left:auto;color:var(--muted);font-size:11px}
+.meeting-select{display:flex;align-items:center;margin-right:8px}
+.meeting-card .card-top{gap:8px}
+.meeting-card .card-top .meeting-icon{margin-right:auto}
+.meeting-card .card-actions{flex-wrap:wrap}
+.meeting-card .card-actions button[data-hide]{padding-left:9px;padding-right:9px}
+@media(max-width:760px){.meeting-management-toolbar{grid-template-columns:1fr 1fr}.meeting-management-toolbar input{grid-column:1/-1}.meeting-management-actions{align-items:stretch}.meeting-management-actions button{flex:1}.meeting-list-count{width:100%;margin-left:0}.meeting-cards.meeting-list-scroll{max-height:clamp(240px,52vh,480px)}}
