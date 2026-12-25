@@ -2,7 +2,7 @@ name: MeetWave CI
 
 on:
   push:
-    branches: [main]
+    branches: [main, feat/meetwave-supabase-edge-api]
     paths:
       - '**'
   pull_request:
@@ -55,5 +55,3 @@ jobs:
           deno-version: v2.x
       - name: Type-check MeetWave Supabase Edge Function
         run: deno check --no-lock --node-modules-dir=auto integrations/tikora/supabase/functions/meetwave-api/index.ts
-      - name: Type-check standalone MeetWave meeting-list API
-        run: deno check --no-lock --node-modules-dir=auto supabase/functions/meetwave-api/index.ts
