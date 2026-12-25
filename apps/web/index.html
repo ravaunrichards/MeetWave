@@ -28,9 +28,27 @@
     <section id="homeView" class="page">
       <div class="welcome"><div><span class="eyebrow">YOUR MEETING SPACE</span><h2>Bring everyone together.</h2><p>Start an instant meeting, schedule ahead, or join a team.</p><div class="welcome-actions"><button class="btn white" id="startInstant">Start a meeting <span>→</span></button><button class="btn glass" id="scheduleFromHero">Schedule meeting</button></div></div><div class="hero-art" aria-hidden="true"><div class="hero-orb orb-a"></div><div class="hero-orb orb-b"></div><div class="hero-window"><div class="hero-window-head"><i></i><i></i><i></i></div><div class="hero-people"><span>AR</span><span>JD</span><span>MK</span><span>+</span></div><div class="hero-controls"><i></i><i></i><i></i><i></i></div></div></div></div>
       <div class="section-head"><div><h2>Upcoming & recent</h2><p>Meetings you host or have been invited to.</p></div><button class="text-btn" data-go="meetings">View all →</button></div>
-      <div id="meetingCards" class="meeting-cards"><div class="loading">Loading your meetings…</div></div>
+      <div id="meetingCards" class="meeting-cards meeting-list-scroll"><div class="loading">Loading your meetings…</div></div>
     </section>
-    <section id="meetingsView" class="page hidden"><div class="section-head"><div><h2>Your meetings</h2><p>Manage scheduled and recent meetings.</p></div><button class="btn primary" data-create>＋ Create meeting</button></div><div id="allMeetingCards" class="meeting-cards"></div></section>
+    <section id="meetingsView" class="page hidden">
+      <div class="section-head"><div><h2 id="meetingListTitle">Your meetings</h2><p>Manage, filter, clear and restore your meeting list.</p></div><button class="btn primary" data-create>＋ Create meeting</button></div>
+      <div class="meeting-management-toolbar">
+        <input id="meetingSearch" type="search" placeholder="Search title, code or meeting ID" aria-label="Search meetings">
+        <select id="meetingStatusFilter" aria-label="Filter meetings"><option value="all">All statuses</option><option value="scheduled">Upcoming</option><option value="active">Ongoing</option><option value="ended">Completed</option><option value="cancelled">Cancelled</option></select>
+        <select id="meetingSort" aria-label="Sort meetings"><option value="newest">Newest first</option><option value="oldest">Oldest first</option></select>
+      </div>
+      <div class="meeting-management-actions">
+        <label class="select-all-label"><input id="selectAllMeetings" type="checkbox"> Select all shown</label>
+        <span id="selectedMeetingCount">0 selected</span>
+        <button id="clearSelectedMeetings" class="btn outline" disabled>Clear selected</button>
+        <button id="clearAllMeetings" class="btn danger">Clear entire list</button>
+        <button id="restoreSelectedMeetings" class="btn primary hidden" disabled>Restore selected</button>
+        <button id="restoreAllMeetings" class="btn outline hidden">Restore all</button>
+        <button id="showHiddenMeetings" class="btn outline">Hidden meetings</button>
+        <span id="meetingListCount" class="meeting-list-count">0 shown</span>
+      </div>
+      <div id="allMeetingCards" class="meeting-cards meeting-list-scroll"></div>
+    </section>
     <section id="calendarView" class="page hidden"><div class="section-head"><div><h2>Schedule a meeting</h2><p>Plan a session and share its invite.</p></div></div><form id="scheduleForm" class="form-card"><label>Meeting title<input id="scheduleTitle" maxlength="160" required placeholder="Weekly team sync"></label><div class="form-row"><label>Date and time<input id="scheduleAt" type="datetime-local" required></label><label>Participant limit<select id="scheduleLimit"><option>25</option><option selected>100</option><option>250</option><option>500</option><option>1000</option></select></label></div><label>Visibility<select id="scheduleVisibility"><option value="private">Private — invitation required</option><option value="unlisted">Unlisted</option><option value="public">Public — anyone with the code</option></select></label><button class="btn primary">Schedule meeting</button><p id="scheduleError" class="error"></p></form></section>
     <section id="roomView" class="room-page hidden">
       <header class="room-top"><div><p class="eyebrow">MEETING ROOM</p><h2 id="roomTitle">Meeting</h2></div><div class="room-top-right"><span class="room-code" id="roomCode"></span><button class="btn outline small-btn" id="copyInvite">Copy invite</button><button class="btn danger small-btn" id="endMeeting">End meeting</button></div></header>
