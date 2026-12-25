@@ -57,7 +57,17 @@
       <div id="mediaNotice" class="notice warning hidden">LiveKit credentials are not configured yet. Meeting management and collaboration tools are available, but audio/video and screen sharing are waiting for provider configuration.</div>
       <div class="room-layout">
         <div class="stage"><div id="videoGrid" class="video-grid"><div class="video-placeholder"><div class="avatar big" id="localAvatar">Y</div><b id="localDisplayName">You</b><span>Waiting for media connection</span></div></div>
-          <div id="reactionFeed" class="reaction-feed"></div><div class="toolbar"><button id="micBtn" class="tool-btn"><span>🎙</span><small>Mute</small></button><button id="camBtn" class="tool-btn"><span>▣</span><small>Stop video</small></button><button id="shareBtn" class="tool-btn"><span>▤</span><small>Share</small></button><button id="handBtn" class="tool-btn"><span>✋</span><small>Raise hand</small></button><button id="reactBtn" class="tool-btn"><span>👏</span><small>React</small></button><button id="leaveBtn" class="tool-btn leave"><span>☎</span><small>Leave</small></button></div>
+          <div id="reactionFeed" class="reaction-feed"></div>
+          <section id="mediaPermissionPanel" class="media-permission-panel hidden" aria-live="polite">
+            <div class="media-permission-copy"><b>Set up your audio and video</b><span id="mediaPermissionStatus">Allow MeetWave to use your microphone and camera. Your browser will ask for permission.</span></div>
+            <div class="media-permission-actions">
+              <button id="enableAllMedia" class="btn primary" type="button">Enable microphone &amp; camera</button>
+              <button id="enableMic" class="btn outline" type="button">Allow microphone</button>
+              <button id="enableCamera" class="btn outline" type="button">Allow camera</button>
+            </div>
+            <p id="mediaPermissionHelp" class="media-permission-help">You can change permissions later in your browser or device settings. Screen sharing will ask separately when you select Share.</p>
+          </section>
+          <div class="toolbar"><button id="micBtn" class="tool-btn"><span>🎙</span><small>Mute</small></button><button id="camBtn" class="tool-btn"><span>▣</span><small>Stop video</small></button><button id="shareBtn" class="tool-btn"><span>▤</span><small>Share</small></button><button id="handBtn" class="tool-btn"><span>✋</span><small>Raise hand</small></button><button id="reactBtn" class="tool-btn"><span>👏</span><small>React</small></button><button id="leaveBtn" class="tool-btn leave"><span>☎</span><small>Leave</small></button></div>
         </div>
         <aside class="collab">
           <div class="tabs"><button class="tab active" data-tab="chat">Chat</button><button class="tab" data-tab="people">People</button><button class="tab" data-tab="polls">Polls</button><button class="tab" data-tab="qa">Q&amp;A</button></div>
