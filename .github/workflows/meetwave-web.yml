@@ -22,6 +22,10 @@ jobs:
           node-version: 24
       - run: npm install --no-audit --no-fund
       - run: npm test
+      - name: Check standalone browser JavaScript and meeting-list UI tests
+        run: |
+          npm --prefix apps/web run check
+          npm --prefix apps/web test
       - run: npm run test:contracts
 
   standalone-web-build:
