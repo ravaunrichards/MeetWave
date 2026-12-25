@@ -22,6 +22,10 @@ jobs:
           node-version: 24
       - run: npm install --no-audit --no-fund
       - run: npm test
+      - name: Check standalone browser JavaScript and meeting-list UI tests
+        run: |
+          npm --prefix apps/web run check
+          npm --prefix apps/web test
       - run: npm run test:contracts
 
   standalone-web-build:
@@ -51,3 +55,5 @@ jobs:
           deno-version: v2.x
       - name: Type-check MeetWave Supabase Edge Function
         run: deno check --no-lock --node-modules-dir=auto integrations/tikora/supabase/functions/meetwave-api/index.ts
+      - name: Type-check standalone MeetWave meeting-list API
+        run: deno check --no-lock --node-modules-dir=auto supabase/functions/meetwave-api/index.ts
