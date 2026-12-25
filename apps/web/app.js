@@ -9,6 +9,7 @@ const embeddedInTikora = window.parent !== window && !!parentOrigin;
 const API_URL = MEETWAVE_EDGE_API_URL;
 let parentToken = null;
 let session = null, currentMeeting = null, currentRole = null, room = null, micEnabled = false, cameraEnabled = false, handRaised = false, refreshTimer = null;
+let meetingRows = [], selectedMeetingIds = new Set(), showingHiddenMeetings = false, meetingSearch = "", meetingStatus = "all", meetingSort = "newest";
 function requestParentToken() {
   if (!embeddedInTikora) return Promise.resolve(null);
   return new Promise(resolve => {
@@ -70,12 +71,66 @@ function switchView(name) {
   $("pageTitle").textContent=({home:"Overview",meetings:"Meetings",calendar:"Schedule",room:"Meeting room"})[name];
   document.querySelectorAll(".nav-item").forEach(b=>b.classList.toggle("active",b.dataset.view===name));
 }
-function renderMeetings(meetings) {
-  const markup=meetings.length?meetings.map(m=>`<article class="meeting-card"><div class="card-top"><div class="meeting-icon">▣</div><span class="meeting-status">${m.status}</span></div><h3>${escapeHtml(m.title)}</h3><p>Code: <b>${escapeHtml(m.meeting_code)}</b></p><p>${m.scheduled_at?"Scheduled "+new Date(m.scheduled_at).toLocaleString():"Created "+new Date(m.created_at).toLocaleString()}</p><div class="card-actions"><button class="btn primary" data-join="${m.id}">Open meeting</button><button class="btn outline" data-copy="${m.id}">Invite</button></div></article>`).join(""):"<div class='empty'>No meetings yet. Create your first MeetWave meeting.</div>";
-  $("meetingCards").innerHTML=markup; $("allMeetingCards").innerHTML=markup;
-}
 function escapeHtml(value){return String(value).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));}
-async function loadMeetings(){try{const r=await api("list_meetings");renderMeetings(r.meetings||[]);}catch(e){$("meetingCards").innerHTML="<div class='empty'>"+escapeHtml(e.message)+"</div>";}}
+function filteredMeetings(){
+  const q=meetingSearch.trim().toLowerCase();
+  return [...meetingRows]
+    .filter(m=>meetingStatus==="all"||m.status===meetingStatus)
+    .filter(m=>!q||[m.title,m.meeting_code,m.id,m.status].some(value=>String(value||"").toLowerCase().includes(q)))
+    .sort((a,b)=>{const av=new Date(a.scheduled_at||a.created_at).getTime();const bv=new Date(b.scheduled_at||b.created_at).getTime();return meetingSort==="newest"?bv-av:av-bv;});
+}
+function renderMeetings(){
+  const rows=filteredMeetings();
+  const card=(m,manage=false)=>`<article class="meeting-card">
+    <div class="card-top">${manage?`<label class="meeting-select"><input type="checkbox" data-select-meeting="${escapeHtml(m.id)}" ${selectedMeetingIds.has(m.id)?"checked":""} aria-label="Select ${escapeHtml(m.title)}"></label>`:""}
+      <div class="meeting-icon">▣</div><span class="meeting-status">${escapeHtml(m.status)}</span></div>
+    <h3>${escapeHtml(m.title)}</h3><p>Code: <b>${escapeHtml(m.meeting_code)}</b></p>
+    <p>${m.scheduled_at?"Scheduled "+new Date(m.scheduled_at).toLocaleString():"Created "+new Date(m.created_at).toLocaleString()}</p>
+    <div class="card-actions">${showingHiddenMeetings&&manage?`<button class="btn primary" data-restore="${escapeHtml(m.id)}">Restore</button>`:`<button class="btn primary" data-join="${escapeHtml(m.id)}">Open meeting</button><button class="btn outline" data-copy="${escapeHtml(m.id)}">Invite</button>${manage?`<button class="btn outline" data-hide="${escapeHtml(m.id)}">Remove</button>`:""}`}</div>
+  </article>`;
+  const empty=showingHiddenMeetings?"No hidden meetings. Your list is clear.":"No meetings match your search or filters.";
+  $("meetingCards").innerHTML=rows.slice(0,6).map(m=>card(m,false)).join("")||"<div class='empty'>"+empty+"</div>";
+  $("allMeetingCards").innerHTML=rows.map(m=>card(m,true)).join("")||"<div class='empty'>"+empty+"</div>";
+  $("meetingListCount").textContent=rows.length+" shown · "+meetingRows.length+" in this view";
+  $("selectedMeetingCount").textContent=selectedMeetingIds.size+" selected";
+  $("clearSelectedMeetings").disabled=selectedMeetingIds.size===0;
+  $("restoreSelectedMeetings").disabled=selectedMeetingIds.size===0;
+  $("meetingListTitle").textContent=showingHiddenMeetings?"Hidden meetings":"Your meetings";
+  $("showHiddenMeetings").textContent=showingHiddenMeetings?"Back to meetings":"Hidden meetings";
+  $("clearSelectedMeetings").classList.toggle("hidden",showingHiddenMeetings);
+  $("clearAllMeetings").classList.toggle("hidden",showingHiddenMeetings);
+  $("restoreSelectedMeetings").classList.toggle("hidden",!showingHiddenMeetings);
+  $("restoreAllMeetings").classList.toggle("hidden",!showingHiddenMeetings);
+  $("selectAllMeetings").checked=rows.length>0&&rows.every(m=>selectedMeetingIds.has(m.id));
+}
+async function loadMeetings(showHidden=showingHiddenMeetings){
+  try{
+    const r=await api("list_meetings",{showHidden});
+    meetingRows=r.meetings||[];selectedMeetingIds.clear();renderMeetings();
+  }catch(e){$("meetingCards").innerHTML="<div class='empty'>"+escapeHtml(e.message)+"</div>";$("allMeetingCards").innerHTML=$("meetingCards").innerHTML;}
+}
+async function hideMeetings(ids){
+  const meetingIds=[...new Set(ids)].filter(Boolean);if(!meetingIds.length)return;
+  if(!confirm("Remove "+meetingIds.length+" meeting(s) from your personal list? This will not delete or cancel shared meetings."))return;
+  try{await api("hide_meetings",{meetingIds});toast("Meetings cleared from your list. You can restore them from Hidden meetings.");await loadMeetings(false);}
+  catch(e){toast(e.message);}
+}
+async function clearEntireMeetingList(){
+  if(!meetingRows.length)return;
+  if(!confirm("Clear your entire personal meeting list? Shared meetings will not be deleted or cancelled, and you can restore them later."))return;
+  try{const r=await api("hide_all_meetings");toast((r.hiddenCount||0)+" meeting(s) cleared from your list.");showingHiddenMeetings=false;await loadMeetings(false);}
+  catch(e){toast(e.message);}
+}
+async function restoreMeetings(ids){
+  const meetingIds=[...new Set(ids)].filter(Boolean);if(!meetingIds.length)return;
+  try{const r=await api("restore_meetings",{meetingIds});toast((r.restoredCount||0)+" meeting(s) restored.");await loadMeetings(true);}
+  catch(e){toast(e.message);}
+}
+async function restoreEntireMeetingList(){
+  if(!meetingRows.length)return;
+  try{const r=await api("restore_all_meetings");toast((r.restoredCount||0)+" hidden meeting(s) restored.");await loadMeetings(true);}
+  catch(e){toast(e.message);}
+}
 async function createMeeting(title,visibility,max,schedule=null) {
   const id=crypto.randomUUID();
   const r=await api("create_meeting",{title,visibility,maxParticipants:Number(max),scheduledAt:schedule},id);
@@ -191,9 +246,23 @@ document.querySelectorAll("[data-create]").forEach(b=>b.addEventListener("click"
 $("closeDialog").addEventListener("click",()=>$("createDialog").close());$("createForm").addEventListener("submit",submitCreate);
 $("quickJoin").addEventListener("click",()=>$("joinDialog").showModal());$("closeJoin").addEventListener("click",()=>$("joinDialog").close());$("joinCodeForm").addEventListener("submit",joinByCode);
 $("scheduleForm").addEventListener("submit",scheduleSubmit);$("chatForm").addEventListener("submit",sendChat);$("questionForm").addEventListener("submit",sendQuestion);
+$("meetingSearch").addEventListener("input",e=>{meetingSearch=e.target.value;renderMeetings();});
+$("meetingStatusFilter").addEventListener("change",e=>{meetingStatus=e.target.value;renderMeetings();});
+$("meetingSort").addEventListener("change",e=>{meetingSort=e.target.value;renderMeetings();});
+$("clearMeetingFilters").addEventListener("click",()=>{meetingSearch="";meetingStatus="all";meetingSort="newest";$("meetingSearch").value="";$("meetingStatusFilter").value="all";$("meetingSort").value="newest";renderMeetings();});
+$("refreshMeetings").addEventListener("click",()=>void loadMeetings(showingHiddenMeetings));
+$("selectAllMeetings").addEventListener("change",e=>{if(e.target.checked)filteredMeetings().forEach(m=>selectedMeetingIds.add(m.id));else filteredMeetings().forEach(m=>selectedMeetingIds.delete(m.id));renderMeetings();});
+$("clearSelectedMeetings").addEventListener("click",()=>void hideMeetings([...selectedMeetingIds]));
+$("clearAllMeetings").addEventListener("click",()=>void clearEntireMeetingList());
+$("restoreSelectedMeetings").addEventListener("click",()=>void restoreMeetings([...selectedMeetingIds]));
+$("restoreAllMeetings").addEventListener("click",()=>void restoreEntireMeetingList());
+$("showHiddenMeetings").addEventListener("click",()=>{showingHiddenMeetings=!showingHiddenMeetings;meetingSearch="";meetingStatus="all";$("meetingSearch").value="";$("meetingStatusFilter").value="all";void loadMeetings(showingHiddenMeetings);});
 document.addEventListener("click",async e=>{
  const join=e.target.closest("[data-join]");if(join)await openMeeting(join.dataset.join);
  const copy=e.target.closest("[data-copy]");if(copy){try{await navigator.clipboard.writeText(location.origin+location.pathname+"?meeting="+copy.dataset.copy);toast("Meeting link copied.");}catch{toast("Copy unavailable.");}}
+ const hide=e.target.closest("[data-hide]");if(hide){await hideMeetings([hide.dataset.hide]);}
+ const restore=e.target.closest("[data-restore]");if(restore){await restoreMeetings([restore.dataset.restore]);}
+ const selected=e.target.closest("[data-select-meeting]");if(selected){if(selected.checked)selectedMeetingIds.add(selected.dataset.selectMeeting);else selectedMeetingIds.delete(selected.dataset.selectMeeting);renderMeetings();}
  const vote=e.target.closest("[data-vote]");if(vote){try{await api("vote_poll",{meetingId:currentMeeting.id,pollId:vote.dataset.vote,option:Number(vote.dataset.option)});toast("Vote recorded.");}catch(err){toast(err.message);}}
  const up=e.target.closest("[data-upvote]");if(up){try{await api("vote_question",{meetingId:currentMeeting.id,questionId:up.dataset.upvote});await refreshRoom();}catch(err){toast(err.message);}}
  const promote=e.target.closest("[data-promote]");if(promote){try{await api("promote_cohost",{meetingId:currentMeeting.id,userSubject:promote.dataset.promote});toast("Co-host role assigned.");await refreshRoom();}catch(err){toast(err.message);}}
