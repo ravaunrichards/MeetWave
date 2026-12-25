@@ -206,17 +206,72 @@ async function dispatch(action: string, input: Record<string, unknown>, subject:
         if (auditError) console.error("stale_meeting_audit_write_failed");
       }
       const own = await db.from("mw_meetings").select("*").eq("host_subject", subject)
-        .in("status", ["active", "scheduled"]).order("created_at", { ascending: false }).limit(100);
+        .order("created_at", { ascending: false }).limit(100);
       const memberships = await db.from("mw_meeting_access").select("meeting_id").eq("user_subject", subject);
       if (own.error || memberships.error) throw new ApiError(500, "DATABASE_ERROR", "Unable to list meetings");
       const ids = (memberships.data ?? []).map((x: any) => x.meeting_id).filter((id: string) => !(own.data ?? []).some((m: any) => m.id === id));
       const extra = ids.length ? await db.from("mw_meetings").select("*").in("id", ids)
-        .in("status", ["active", "scheduled"]).order("created_at", { ascending: false }).limit(100) : { data: [], error: null };
+        .order("created_at", { ascending: false }).limit(100) : { data: [], error: null };
       if (extra.error) throw new ApiError(500, "DATABASE_ERROR", "Unable to list meetings");
-      const visible = [...(own.data ?? []), ...(extra.data ?? [])].filter((meeting: any) =>
-        meeting.status === "active" || meeting.status === "scheduled" && meeting.scheduled_at && new Date(meeting.scheduled_at).getTime() > now.getTime()
-      );
-      return { meetings: visible.slice(0, 100), cleanup: { expiredActive: staleActive.data?.length ?? 0, expiredScheduled: staleScheduled.data?.length ?? 0 } };
+      const unique = new Map<string, any>();
+      for (const meeting of [...(own.data ?? []), ...(extra.data ?? [])]) unique.set(String(meeting.id), meeting);
+      const { data: hiddenRows, error: hiddenError } = await db.from("mw_meeting_list_state")
+        .select("meeting_id").eq("user_subject", subject);
+      if (hiddenError) throw new ApiError(500, "DATABASE_ERROR", "Unable to load your meeting-list preferences");
+      const hiddenIds = new Set((hiddenRows ?? []).map((row: any) => String(row.meeting_id)));
+      const showHidden = input.showHidden === true;
+      const visible = [...unique.values()]
+        .filter(meeting => hiddenIds.has(String(meeting.id)) === showHidden)
+        .sort((a,b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime())
+        .slice(0,100)
+        .map(meeting => ({ ...meeting, is_hidden:hiddenIds.has(String(meeting.id)) }));
+      return { meetings:visible, hiddenCount:hiddenIds.size, cleanup:{ expiredActive:staleActive.data?.length ?? 0, expiredScheduled:staleScheduled.data?.length ?? 0 } };
+    }
+    case "hide_meetings":
+    case "restore_meetings": {
+      const supplied = Array.isArray(input.meetingIds) ? input.meetingIds : [];
+      const meetingIds = [...new Set(supplied.filter((id): id is string => typeof id === "string"))];
+      const isUuid = (id: string) => /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id);
+      if (!meetingIds.length || meetingIds.length > 100 || meetingIds.length !== supplied.length || meetingIds.some(id => !isUuid(id))) {
+        throw new ApiError(400, "INVALID_MEETING_IDS", "Select between 1 and 100 valid meetings");
+      }
+      if (action === "hide_meetings") {
+        const { data: accessible, error } = await db.from("mw_meeting_access").select("meeting_id")
+          .eq("user_subject", subject).in("meeting_id", meetingIds);
+        if (error) throw new ApiError(500, "DATABASE_ERROR", "Unable to verify meeting-list access");
+        const accessibleIds = new Set((accessible ?? []).map((row: any) => String(row.meeting_id)));
+        if (meetingIds.some(id => !accessibleIds.has(id))) throw new ApiError(403, "ACCESS_DENIED", "You can only clear meetings from your own list");
+        const { error: writeError } = await db.from("mw_meeting_list_state").upsert(
+          meetingIds.map(meeting_id => ({ user_subject:subject, meeting_id, hidden_at:new Date().toISOString() })),
+          { onConflict:"user_subject,meeting_id" },
+        );
+        if (writeError) throw new ApiError(500, "DATABASE_ERROR", "Unable to clear the selected meetings");
+        return { success:true, hiddenCount:meetingIds.length };
+      }
+      const { data, error } = await db.from("mw_meeting_list_state").delete()
+        .eq("user_subject", subject).in("meeting_id", meetingIds).select("meeting_id");
+      if (error) throw new ApiError(500, "DATABASE_ERROR", "Unable to restore the selected meetings");
+      return { success:true, restoredCount:data?.length ?? 0 };
+    }
+    case "hide_all_meetings":
+    case "restore_all_meetings": {
+      if (action === "hide_all_meetings") {
+        const { data: accessible, error } = await db.from("mw_meeting_access").select("meeting_id")
+          .eq("user_subject", subject).limit(1000);
+        if (error) throw new ApiError(500, "DATABASE_ERROR", "Unable to load your meeting memberships");
+        const ids = [...new Set((accessible ?? []).map((row: any) => String(row.meeting_id)))];
+        if (!ids.length) return { success:true, hiddenCount:0 };
+        const { error: writeError } = await db.from("mw_meeting_list_state").upsert(
+          ids.map(meeting_id => ({ user_subject:subject, meeting_id, hidden_at:new Date().toISOString() })),
+          { onConflict:"user_subject,meeting_id" },
+        );
+        if (writeError) throw new ApiError(500, "DATABASE_ERROR", "Unable to clear your meeting list");
+        return { success:true, hiddenCount:ids.length };
+      }
+      const { data, error } = await db.from("mw_meeting_list_state").delete()
+        .eq("user_subject", subject).select("meeting_id");
+      if (error) throw new ApiError(500, "DATABASE_ERROR", "Unable to restore your hidden meetings");
+      return { success:true, restoredCount:data?.length ?? 0 };
     }
     case "get_meeting": {
       const meeting = await getMeeting(meetingId);
