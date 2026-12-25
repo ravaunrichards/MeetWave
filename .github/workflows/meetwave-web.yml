@@ -2,7 +2,7 @@ name: MeetWave CI
 
 on:
   push:
-    branches: [main]
+    branches: [main, feat/meetwave-supabase-edge-api]
     paths:
       - '**'
   pull_request:
