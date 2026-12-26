@@ -178,3 +178,17 @@ A green Edge Function deployment, database migration or static-site deploy is no
 - No LiveKit provider secrets were configured, so no real audio/video, screen-share, Egress recording, or provider-side multi-user media acceptance has been claimed.
 
 The complete Zoom-parity roadmap remains a target, not a completed product certification. Production acceptance still requires the blocked media, recording, captions/AI, webinar, enterprise administration, SSO/SCIM, calendar, load/security and disaster-recovery phases.
+
+
+---
+
+## Supabase consolidation update — 26 December 2026
+
+This update supersedes the earlier standalone MeetWave Supabase project statements above.
+
+- TIKORA is the single Supabase project for the platform. MeetWave uses the existing TIKORA project for Auth, database, storage and Edge Functions.
+- The deployed MeetWave web client targets the TIKORA project and uses the TIKORA parent-issued access token when embedded. It must not create or require a separate MeetWave Supabase project.
+- The TIKORA project already contains the MeetWave-owned `mw_*` tables and the active `meetwave-api` Edge Function. Do not recreate a second MeetWave database or copy the same records into another project.
+- Supabase-related environment values on the MeetWave static Render site were cleared. The static site continues to use the TIKORA integration contract; it does not receive service-role keys or provider secrets.
+- Historical MeetWave migrations and the old separate-project notes are retained for provenance only. Do not apply them to a separate MeetWave Supabase project.
+- The old standalone project is not confirmed deleted. Retire it only after verifying it contains no required data and then remove it through the Supabase dashboard if it remains visible. The production feature must continue using TIKORA only.
