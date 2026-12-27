@@ -55,16 +55,36 @@ async function signIn(e) {
 async function processDeepLink(){const query=new URLSearchParams(location.search);const inviteToken=query.get("invite");const queryMeeting=query.get("meeting");if(inviteToken){try{const accepted=await api("accept_invitation",{inviteToken});history.replaceState({}, "", location.pathname+"?meeting="+accepted.meetingId);await openMeeting(accepted.meetingId);}catch(e){toast(e.message);}}else if(queryMeeting){await openMeeting(queryMeeting);}}
 async function boot() {
   if (embeddedInTikora) {
+    // Embedded MeetWave must use the already-authenticated TIKORA parent session.
+    // Never fall back to a second, independent sign-in screen inside TIKORA.
     parentToken = await requestParentToken();
-    if (parentToken) {
-      const { data, error } = await auth.auth.getUser(parentToken);
-      if (!error && data.user) {
-        session = { user: data.user };
-        setAuthView(true); await loadProfile(); await loadMeetings(); await processDeepLink(); return;
-      }
+    if (!parentToken) {
+      setAuthView(false);
+      $("loginForm").hidden = true;
+      $("authError").textContent = "Your TIKORA session could not be shared with MeetWave. Return to TIKORA, sign in there, and reopen MeetWave.";
+      return;
     }
+    const { data, error } = await auth.auth.getUser(parentToken);
+    if (error || !data.user) {
+      parentToken = null;
+      setAuthView(false);
+      $("loginForm").hidden = true;
+      $("authError").textContent = "Your TIKORA session could not be verified. Return to TIKORA, refresh your session, and reopen MeetWave.";
+      return;
+    }
+    session = { user: data.user };
+    setAuthView(true);
+    await loadProfile();
+    await loadMeetings();
+    await processDeepLink();
+    return;
   }
-  const {data}=await auth.auth.getSession(); session=data.session; setAuthView(!!session); if(session){await loadProfile(); await loadMeetings(); await processDeepLink();}
+
+  // Direct standalone visits retain the normal TIKORA sign-in flow.
+  const {data}=await auth.auth.getSession();
+  session=data.session;
+  setAuthView(!!session);
+  if(session){await loadProfile();await loadMeetings();await processDeepLink();}
 }
 function switchView(name) {
   for(const v of ["home","meetings","calendar","room"]) show(v+"View",v===name);
