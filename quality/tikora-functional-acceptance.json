@@ -1,0 +1,39 @@
+{
+  "standard": "TIKORA REAL-WORLD FUNCTIONALITY, DEVICE RESOURCE INTEGRATION & ZERO-DEAD-FEATURE STANDARD",
+  "schemaVersion": 1,
+  "policyUrl": "https://github.com/ravaunrichards/Tikora/blob/main/docs/TIKORA_REAL_WORLD_FUNCTIONALITY_STANDARD.md",
+  "adoptionDocument": "docs/TIKORA_REAL_WORLD_FUNCTIONALITY_STANDARD_ADOPTION.md",
+  "evidenceCategories": [
+    "ui-navigation-interaction",
+    "backend-api-database",
+    "authentication-authorization",
+    "real-data-persistence",
+    "device-resource-permissions",
+    "realtime-communication",
+    "android-browser-compatibility",
+    "failure-recovery",
+    "end-to-end-user-acceptance"
+  ],
+  "workspaces": [
+    {
+      "id": "meetwave",
+      "name": "MeetWave",
+      "repositoryScope": "ravaunrichards/MeetWave",
+      "acceptanceScope": "Authenticated video meetings, host/guest media, permissions, controls and reconnect/recovery workflows.",
+      "status": "audit-required",
+      "requiredEvidence": [
+        "ui-navigation-interaction",
+        "backend-api-database",
+        "authentication-authorization",
+        "real-data-persistence",
+        "device-resource-permissions",
+        "realtime-communication",
+        "android-browser-compatibility",
+        "failure-recovery",
+        "end-to-end-user-acceptance"
+      ],
+      "evidence": {},
+      "auditNotes": "Not yet audited against the canonical standard. Do not mark verified without current commit-linked evidence."
+    }
+  ]
+}
