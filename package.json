@@ -9,8 +9,8 @@
     "test": "node --test",
     "test:contracts": "node integrations/tikora/scripts/check-meetwave.mjs",
     "check:tikora-standard": "node scripts/check-tikora-functional-standard.mjs",
-    "check:release-readiness": "node scripts/check-release-readiness.mjs",
-    "pretest": "npm run check:tikora-standard"
+    "pretest": "npm run check:tikora-standard",
+    "release:readiness": "node scripts/check-release-readiness.mjs"
   },
   "engines": {
     "node": ">=20"
